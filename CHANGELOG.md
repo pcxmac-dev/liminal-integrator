@@ -1,5 +1,19 @@
 # Changelog
 
+## 1.16.2 (2026-11-30, provisional)
+
+Its suite on liminal-libs 1.111.0 (the review's second pass, NL 6; the user, 2026-11-27: "An app started with its login
+turned off: refuse page-only asks"). Tests only: the integrator's own code did not change.
+- **The code base's test gives the integrator a stand-in login.** This suite starts the integrator with its login
+  turned off (`LIMINAL_INTEGRATOR_LOGIN=none`, conftest), and since 1.111.0 such an app shows no one at its page, so
+  the remotes' fetch (`POST /api/codebase/fetch`, a person's at the page alone) was refused there (401). The test now
+  gives it the library's stand-in (`liminal_libs.apps.standins.PersonLogin`, through `use`) and asks the fetch for a
+  person shown (202, as before) and for no one (401, and git asks no remote).
+- **A new test** (`test_with_its_login_turned_off_no_remote_is_asked`): the integrator as this suite starts it refuses
+  the fetch in words that name `LIMINAL_INTEGRATOR_LOGIN`, and asks no remote.
+- On a library before 1.111.0, which answered that fetch with the login turned off, no stand-in is given and the new
+  test is skipped, so the suite holds on either.
+
 ## 1.16.1 (2026-11-26)
 
 The integrator's own External and Internal API (Monday list item 17; the user, 2026-11-16: "for all apps, and all

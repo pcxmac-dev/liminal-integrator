@@ -11,10 +11,17 @@ import time
 from http.client import HTTPConnection
 from pathlib import Path
 
+import pytest
 from liminal_libs.apps import Codebase
 
 import liminal_integrator
 from liminal_integrator.app import IntegratorApp
+
+try:  # liminal-libs 1.111.0: an app whose login is turned off (this suite's conftest) shows no one at its page, and
+    # what is a person's there alone is refused: a test that asks such a thing gives the integrator a stand-in login
+    from liminal_libs.apps import standins
+except ImportError:  # a library before it answered those asks with the login turned off
+    standins = None
 
 
 def _call(port, method, path, body=None, header=True):
@@ -33,7 +40,9 @@ def _call(port, method, path, body=None, header=True):
         return r.status, raw
 
 
-def test_the_integrator_answers_its_code_base(tmp_path):
+def test_the_integrator_answers_its_code_base(tmp_path, monkeypatch):
+    if standins is not None:  # the remotes' fetch below is a person's at its page alone: one is shown there
+        standins.use(monkeypatch, IntegratorApp, IntegratorApp.LOGIN_VAR)
     app = IntegratorApp(log=lambda m: None)
     # what it runs from, as the code base finds it by itself: the integrator's own code and the library (nothing read)
     parts = dict(app.codebase.parts())
@@ -72,10 +81,39 @@ def test_the_integrator_answers_its_code_base(tmp_path):
         assert [(lang["name"], lang["lines"]) for lang in got["languages"]] == [("Python", 2)]
         assert not [a for a in asked if a.startswith("git fetch")]  # a reading asks no remote
         assert _call(port, "POST", "/api/codebase/fetch", {}, header=False)[0] == 403  # a write: the page's own alone
+        if standins is not None:  # and a person's there alone: refused while the login shows no one, git asked nothing
+            standins.nobody(monkeypatch)
+            assert _call(port, "POST", "/api/codebase/fetch", {})[0] == 401
+            assert not [a for a in asked if a.startswith("git fetch")]
+            monkeypatch.setattr(standins.PersonLogin, "shown", True)
         assert _call(port, "POST", "/api/codebase/fetch", {}) == (202, {"started": True})
         end = time.monotonic() + 10
         while not (app.codebase.snapshot().get("fetching") or {}).get("ended") and time.monotonic() < end:
             time.sleep(0.02)
         assert "git fetch --quiet" in asked
+    finally:
+        app.stop()
+
+
+def test_with_its_login_turned_off_no_remote_is_asked(tmp_path):
+    """liminal-libs 1.111.0 (the user, 2026-11-27: "An app started with its login turned off: refuse page-only
+    asks"): the integrator as this suite starts it (LIMINAL_INTEGRATOR_LOGIN=none, conftest) shows no one at its page,
+    so the remotes' fetch, a person's there alone, is refused in words that name that variable, and git is asked
+    nothing. A library before 1.111.0 answered it."""
+    if standins is None:
+        pytest.skip("liminal-libs before 1.111.0 answers a page-only ask with the login turned off")
+    asked: list[str] = []
+
+    def runner(args, cwd, timeout):
+        asked.append(" ".join(args))
+        return 127, b"", b"not installed here"
+
+    app = IntegratorApp(log=lambda m: None)
+    app.codebase = Codebase(app, roots=[tmp_path], runner=runner, own_parts=lambda: [])
+    port = int(app.start(0).rsplit(":", 1)[1].strip("/"))
+    try:
+        status, got = _call(port, "POST", "/api/codebase/fetch", {})
+        assert status == 401 and "LIMINAL_INTEGRATOR_LOGIN" in got["error"], got
+        assert not [a for a in asked if a.startswith("git fetch")]
     finally:
         app.stop()
