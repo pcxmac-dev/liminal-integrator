@@ -1,5 +1,28 @@
 # Changelog
 
+## 1.16.3 (2026-12-01, provisional)
+
+Its tests keep nothing in this PC's data folder nor in the user's environment (Monday list item 12: tests that write
+the user's real environment).
+Tests only: the integrator's own code did not change.
+- **Every test's data folder is its own** (tests/conftest.py, `data_apart`): LIMINAL_HOME names a workspace in the
+  test's own folder, so the data folder (liminal_libs.layout.data_dir: the workspace's store/data, else ~/LiminalData)
+  is there. The named-integrator test (`serve --name paper`, `service install` and `service run --name paper`, no
+  --db) made that integrator's log folder in the real one: `store/data/paper/logs` and `~/LiminalData/paper/logs`
+  were found on 2026-12-01, both empty and both from 2026-11-03, the day the test came in. They are left where they
+  are: removing them is the user's.
+- **A new test** (`test_an_integrator_named_on_the_command_line_keeps_its_folders_in_the_tests_own`): the data folder
+  is the test's own, and a named integrator's database and log folder are made in it; without the guard its first
+  assertion fails, before anything is made.
+- **A setting a test saves stays in the process** (tests/conftest.py, `_nothing_kept_in_this_users_environment`,
+  every test; the platform's suite has had its own since 2026-11-26): an integrator given no login holds the user's
+  environment (EnvironmentLogin), whose save keeps a setting on Windows in this user's Environment key in the
+  registry. In a test it is kept in this process's environment and undone at the test's end; a stand-in registry is
+  written as before, and off Windows nothing changes. No test was found saving there on 2026-12-01 (a full run under
+  an audit hook that refused every registry write); the guard keeps it so for the tests to come. Its test
+  (`test_an_integrator_given_no_login_keeps_a_setting_a_test_saves_in_the_process`) refuses the registry's way in
+  itself, so nothing is written either way; without the guard it fails.
+
 ## 1.16.2 (2026-11-30, provisional)
 
 Its suite on liminal-libs 1.111.0 (the review's second pass, NL 6; the user, 2026-11-27: "An app started with its login

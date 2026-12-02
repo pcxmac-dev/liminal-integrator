@@ -330,6 +330,25 @@ def test_an_integrator_of_its_own_has_its_name_database_port_and_plugins(tmp_pat
     assert fetcher.plugins_line({"selection": "all", "loaded": []}) == "plugins loaded: none"
 
 
+def test_an_integrator_named_on_the_command_line_keeps_its_folders_in_the_tests_own(tmp_path, monkeypatch):
+    """1.16.3 (Monday list item 12): an integrator named with no --db has its database and its log folder in the data
+    folder (fetcher.instance_db), the workspace's store/data, else ~/LiminalData; the test above made
+    store/data/paper/logs and ~/LiminalData/paper/logs there (found on 2026-12-01, empty, from 2026-11-03). Every test
+    now has a data folder of its own (conftest's data_apart), so what a named integrator makes is made there. Without
+    that guard the first assertion fails, before anything is made."""
+    assert lib.layout.data_dir().is_relative_to(tmp_path)  # the guard: the test's own folder, never this PC's
+    for var in (fetcher.NAME_VAR, "LIMINAL_DB", lib.SELECTION_VAR):
+        monkeypatch.setenv(var, "")  # restored (deleted) after
+    settings = _settings(tmp_path)
+    monkeypatch.setattr(lib.config, "load_settings",
+                        lambda *a, **kw: replace(settings, db_path=Path(os.environ["LIMINAL_DB"])))
+    monkeypatch.setattr(service, "run", lambda s, log, **kw: 0)
+    assert cli.main(["serve", "--name", "paper", "--plugins", "none", "--no-browser"]) == 0
+    db = Path(os.environ["LIMINAL_DB"])
+    assert db == lib.layout.data_dir() / "paper" / "liminal.db" and db.is_relative_to(tmp_path)
+    assert (db.parent / "logs").is_dir()  # its log folder, made in the test's own
+
+
 def test_the_link_holds_the_fetcher_while_a_page_is_in_touch_and_asks_it_over_the_pipe(tmp_path, monkeypatch):
     """FetcherLink: the page server's hold on the fetcher host (the user, 2026-11-03: two listeners,
     the fetcher host with no HTTP of its own): attached at a page's first touch (started if none

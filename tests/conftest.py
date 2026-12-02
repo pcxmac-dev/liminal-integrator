@@ -2,6 +2,7 @@
 start a process or a host, and never attach to one (the feeds' runs are fakes a test gives)."""
 from __future__ import annotations
 
+import os
 import subprocess
 
 import pytest
@@ -14,6 +15,42 @@ def logins_apart(monkeypatch, tmp_path):
     monkeypatch.setenv("LIMINAL_INTEGRATOR_LOGIN", "none")
     monkeypatch.setenv("LIMINAL_CHARTS_LOGIN", "none")
     monkeypatch.setenv("LIMINAL_LOGIN_DIR", str(tmp_path / "login"))
+
+
+@pytest.fixture(autouse=True)
+def data_apart(monkeypatch, tmp_path):
+    """Every test (1.16.3, Monday list item 12): the data folder is the test's own. Unless LIMINAL_HOME names one, the
+    data folder is the workspace's store/data, else ~/LiminalData (liminal_libs.layout.data_dir), and a test that named
+    an integrator of its own with no --db made that one's log folder there: store/data/paper/logs and
+    ~/LiminalData/paper/logs, both empty and both from 2026-11-03, were found on 2026-12-01. LIMINAL_HOME names a
+    workspace in the test's own folder (nothing makes it), so whatever a test makes in the data folder is made there."""
+    monkeypatch.setenv("LIMINAL_HOME", str(tmp_path / "workspace"))
+
+
+@pytest.fixture(autouse=True)
+def _nothing_kept_in_this_users_environment(monkeypatch):
+    """Every test (1.16.3, Monday list item 12; the platform's suite has had its own since 2026-11-26, when two
+    stand-in plugins' grants were found in the user's real environment): an integrator given no login holds the
+    user's environment (EnvironmentLogin), whose save keeps a setting on Windows in this user's Environment key in the
+    registry (liminal_libs.config.UserEnvironment.save, under save_user_variable), so a test that saved one through it
+    would write this user's real variables. In a test it is kept in this process's environment alone, and that is
+    undone when the test ends. A stand-in registry a test hands the code is written as before, and off Windows nothing
+    changes."""
+    if os.name != "nt":
+        return
+    from liminal_libs import config
+
+    save = config.UserEnvironment.save
+
+    def kept_here(self, name, value):
+        if not self.real:
+            return save(self, name, value)  # a test's stand-in registry
+        if value is None:
+            monkeypatch.delenv(name, raising=False)
+        else:
+            monkeypatch.setenv(name, value)
+
+    monkeypatch.setattr(config.UserEnvironment, "save", kept_here)
 
 
 @pytest.fixture(autouse=True)
