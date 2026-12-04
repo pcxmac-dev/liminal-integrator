@@ -249,16 +249,16 @@ def test_a_fetcher_that_reads_only_starts_no_auditors(settings, monkeypatch):
 
 
 # -- the command line ------------------------------------------------------------------------------------------------------
-def test_the_command_line_has_the_auditors(settings, capsys, monkeypatch):
+def test_the_command_line_has_the_auditors(settings, capsys, monkeypatch, installed_logs):
     monkeypatch.setattr(lib, "auditors", lambda: {})  # no auditor plugin, whichever is installed (1.13.3)
     args = cli.build_parser().parse_args(["audit"])
     assert (args.action, args.symbols, args.func) == ("status", [], cli.cmd_audit)
     assert cli.build_parser().parse_args(["audit", "run", "AAA", "bbb"]).symbols == ["AAA", "bbb"]
     _with_a_hole(settings)
     monkeypatch.setattr(lib, "log_to", lambda db, source=None: (lambda *_: None))
-    monkeypatch.setattr(lib, "install_logs", lambda *_: None)  # (the test process's own hooks are left alone)
     assert cli.cmd_audit(Namespace(action="sweep", symbols=[], limit=20), settings) == 0
     assert "sweep: 1 series" in capsys.readouterr().out
+    assert [source for source, _ in installed_logs] == ["auditor"]  # its records stamped (the conftest's recorder)
     assert cli.cmd_audit(Namespace(action="status", symbols=[], limit=20), settings) == 0
     out = capsys.readouterr().out
     assert "no plugin: the defaults" in out and "findings: 1 open" in out and "hole" in out and "massive:AAA" in out

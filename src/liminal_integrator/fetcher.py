@@ -463,7 +463,9 @@ class Fetcher:
         self.check_active(store, now)
         self.check_auditors(store, now)
         if self.pass_due(store, now):
-            with lib.timed(self.log, "fetcher: pass"):  # its time (liminal-libs 1.115.0)
+            # its planning's time (liminal-libs 1.115.0): the feeds' runs it starts go on in their own processes,
+            # each timed there (`sync <feed>: its run`)
+            with lib.timed(self.log, "fetcher: its pass planned and started"):
                 self.standing_pass(store, now)
         self.settle_feeds()
         self.write_status(store, now)
@@ -1011,7 +1013,7 @@ def run_host(settings, log: Log | None = None, port: int | None = None, rescan: 
     plugins told together under one deadline and let go; until then they were left attached at the host's end."""
     log = log or lib.log_to(settings.db_path, source="fetcher")
     h = lib.Host(HOST, settings.db_path, log=log)
-    with lib.timed(log, "fetcher: started"):  # its start's phases (liminal-libs 1.115.0)
+    with lib.timed(log, "fetcher: its objects built"):  # its start's phases (liminal-libs 1.115.0)
         f = Fetcher(settings, log)
     f.host = h
     with lib.timed(log, "fetcher: plugins attached"):

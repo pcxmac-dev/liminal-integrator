@@ -12,7 +12,17 @@ from liminal_libs.apps import App, EnvironmentLogin, Login, Refused, attach_regi
 from liminal_libs.apps.platform import Platform  # noqa: F401 - the platform core the integrator inherits (1.90.0)
 from liminal_libs.host import FETCHER, Host, attach_fetcher, feed_run, history_run  # noqa: F401
 from liminal_libs.host import wait_for_fetcher, wait_for_requests  # noqa: F401
-from liminal_libs.logs import Logger, install as install_logs, log_to, timed  # noqa: F401 - timed: 1.115.0
+from liminal_libs.logs import Logger, log_to  # noqa: F401
+try:
+    from liminal_libs.logs import install as install_logs, timed  # noqa: F401 - 1.115.0
+except ImportError:  # a liminal-libs before 1.115.0 (its floor): the integrator still starts, its steps untimed
+    from contextlib import nullcontext as _nullcontext
+
+    def install_logs(source, log=None):  # noqa: D103 - nothing installed
+        return None
+
+    def timed(log, label, clock=None):  # noqa: D103 - nothing measured
+        return _nullcontext()
 from liminal_libs.models import is_foreign  # noqa: F401
 from liminal_libs.mounts import NotHere  # noqa: F401
 from liminal_libs.proc import hold_until_interrupted  # noqa: F401

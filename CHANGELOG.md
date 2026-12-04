@@ -9,6 +9,12 @@ line of liminal.log names its source: `integrator` (serve, the service), `fetche
 `timed` (`label: 123.4 ms`): the fetcher's standing pass (`fetcher: pass`), the plugins' own fetching (and each
 plugin's pass, in the library), the fetcher's start and its plugins' attaching, and an auditors' run.
 
+The review's fixes (Desktop/planning/logs/2026-12-04/log-timestamps/review.md): the pass's line says what it times
+(`fetcher: its pass planned and started`: the feeds' runs go on in their own processes, each timed there), the
+start's (`fetcher: its objects built`); `lib.py` has stand-ins for `install_logs` and `timed` beside a liminal-libs
+older than 1.115.0, so the integrator still starts; the tests record each `install_logs` call, and serve, the
+fetcher's host, the service's run and the auditors are each checked for it, the pass for its timing line.
+
 ## 1.18.1 (2026-12-04)
 
 A request is served by a run that synced its symbol in the second it was asked. `check_active` weighed the feed's

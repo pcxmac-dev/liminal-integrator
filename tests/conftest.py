@@ -172,9 +172,12 @@ def no_real_nodes(monkeypatch):
 
 
 @pytest.fixture(autouse=True)
-def this_processs_log_hooks_kept(monkeypatch):
+def installed_logs(monkeypatch):
     """A command run here installs no logging handler or excepthook in the test process (liminal-libs 1.115.0's
-    logs.install, which serve, host and the auditors call): the hooks are the library's to test."""
+    logs.install, which serve, host, the service and the auditors call): each call is recorded instead, as
+    (source, log's source), for a test to see that its entry point asked for it."""
     from liminal_integrator import lib
 
-    monkeypatch.setattr(lib, "install_logs", lambda *a, **kw: None)
+    said = []
+    monkeypatch.setattr(lib, "install_logs", lambda source, log=None: said.append((source, getattr(log, "source", None))))
+    return said

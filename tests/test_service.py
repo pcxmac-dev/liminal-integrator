@@ -457,3 +457,31 @@ def test_each_process_names_its_source_in_its_log_lines(tmp_path, monkeypatch):
     assert cli.main(["serve", "--no-browser"]) == 0 and cli.main(["host"]) == 0
     assert logs["serve"].source == "integrator" and logs["host"].source == "fetcher"
     assert logs["serve"].path == settings.db_path.parent / "logs" / "liminal.log"
+
+
+
+def test_each_process_stamps_its_own_records(tmp_path, monkeypatch, installed_logs):
+    """The log-timestamps review (M3): serve, the fetcher's host and the service's run each install the library's
+    handlers (records, warnings, an uncaught traceback stamped in liminal.log); undone, this fails."""
+    settings = _settings(tmp_path)
+    monkeypatch.setattr(service, "run", lambda s, log, **kw: 0)
+    monkeypatch.setattr(cli.fetcher, "run_host", lambda s, log=None, port=None, rescan=None: "")
+    monkeypatch.setattr(lib.config, "load_settings", lambda *a, **kw: settings)
+    assert cli.main(["serve", "--no-browser"]) == 0 and cli.main(["host"]) == 0
+    assert cli.cmd_service(Namespace(action="run", daemon=False), settings) == 0
+    assert installed_logs == [("integrator", "integrator"), ("fetcher", "fetcher"), ("integrator", "integrator")]
+
+
+def test_the_fetchers_pass_is_timed_in_its_log():
+    import re
+    from types import SimpleNamespace
+
+    said, steps = [], []
+    me = SimpleNamespace(ticks=0, log=said.append, pass_due=lambda store, now: True,
+                         standing_pass=lambda store, now: steps.append("pass"))
+    for name in ("take_requests", "check_active", "check_auditors", "write_status"):
+        setattr(me, name, lambda store, now: None)
+    me.settle_feeds = lambda: None
+    fetcher.Fetcher.tick(me, None, None)
+    assert steps == ["pass"]
+    assert any(re.fullmatch(r"fetcher: its pass planned and started: \d+\.\d ms", s) for s in said), said
