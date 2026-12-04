@@ -1,5 +1,14 @@
 # Changelog
 
+## 1.18.2 (2026-12-04)
+
+Timestamps on every log for performance review (the user, 2026-12-04; liminal-libs 1.115.0, its floor now). Each
+line of liminal.log names its source: `integrator` (serve, the service), `fetcher` (the fetcher's host process),
+`auditor` (`audit run|sweep`), after the standard stamp and pid. Each of those processes installs the library's
+`logging` and traceback handlers, so a record or an uncaught traceback lands stamped in the log. Timed with
+`timed` (`label: 123.4 ms`): the fetcher's standing pass (`fetcher: pass`), the plugins' own fetching (and each
+plugin's pass, in the library), the fetcher's start and its plugins' attaching, and an auditors' run.
+
 ## 1.18.1 (2026-12-04)
 
 A request is served by a run that synced its symbol in the second it was asked. `check_active` weighed the feed's

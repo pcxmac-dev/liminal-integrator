@@ -179,7 +179,7 @@ def command(args, settings) -> int:
     """`liminal-integrator audit run|sweep|status [SYMBOL...]`: `run` is what the fetcher starts (the audits asked
     for, a sweep when due, else what waits in the cache); `sweep` runs one now; `status` says where the auditors
     stand; symbols after `run` are gone over now, out of turn."""
-    log = lib.log_to(settings.db_path)
+    log = lib.log_to(settings.db_path, source="auditor")
     if args.action == "status":
         from .app import IntegratorApp
 
@@ -204,6 +204,8 @@ def command(args, settings) -> int:
     from .fetcher import listen_for_stop
 
     stop = listen_for_stop()  # its starter's TERM (1.14.0): its stop event on Windows, SIGTERM elsewhere
-    out = run(settings, log, sweep=args.action == "sweep", symbols=args.symbols, stop=stop.is_set)
+    lib.install_logs("auditor", log)
+    with lib.timed(log, f"auditors: {args.action}"):  # the run's time (liminal-libs 1.115.0)
+        out = run(settings, log, sweep=args.action == "sweep", symbols=args.symbols, stop=stop.is_set)
     print(said(out) if "note" not in out else out["note"])
     return 0

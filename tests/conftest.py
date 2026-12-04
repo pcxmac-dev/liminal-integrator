@@ -169,3 +169,12 @@ def no_real_nodes(monkeypatch):
             raise AssertionError(f"a test made a real liminal-net node: {name}")
         return made(name, kind, hillock, interface, scope, node_factory, timing)
     monkeypatch.setattr(nodes, "make_node", stand_ins_only)
+
+
+@pytest.fixture(autouse=True)
+def this_processs_log_hooks_kept(monkeypatch):
+    """A command run here installs no logging handler or excepthook in the test process (liminal-libs 1.115.0's
+    logs.install, which serve, host and the auditors call): the hooks are the library's to test."""
+    from liminal_integrator import lib
+
+    monkeypatch.setattr(lib, "install_logs", lambda *a, **kw: None)

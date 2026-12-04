@@ -22,11 +22,14 @@ def cmd_fetcher(args, settings) -> int:
     no page has been in touch for a while); `status` shows its stack and state;
     `request SYMBOL...` asks it for symbols; `pass` asks for a standing pass now; `cancel --id N`
     takes a request back; `host` runs a fetcher here, in the foreground, nothing holding it."""
-    log = lib.log_to(settings.db_path)
+    # each line names its source (liminal-libs 1.115.0): the fetcher's own process, else the integrator's
+    log = lib.log_to(settings.db_path, source="fetcher" if args.action == "host" else "integrator")
     if args.action == "host":
+        lib.install_logs("fetcher", log)  # its logging records and an uncaught traceback, stamped into its log
         fetcher.run_host(settings, log, port=args.port)
         return 0
     if args.action == "serve":
+        lib.install_logs("integrator", log)
         return service.run(settings, log, open_browser=not args.no_browser, port=args.port, daemon=args.daemon,
                            until_quiet=bool(getattr(args, "until_quiet", False)))
     if args.action == "status":
@@ -99,11 +102,12 @@ def cmd_audit(args, settings) -> int:
 def cmd_service(args, settings) -> int:
     """The integrator's service from your logon (service.py): install, remove, status, or run (what
     the installed service runs: `serve` without the browser); `--daemon` holds the fetcher for good."""
-    log = lib.log_to(settings.db_path)
+    log = lib.log_to(settings.db_path, source="integrator")
     daemon = bool(getattr(args, "daemon", False))
     name = getattr(args, "name", None) or ""
     port = getattr(args, "port", None)
     if args.action == "run":
+        lib.install_logs("integrator", log)
         return service.run(settings, log, daemon=daemon, port=port)
     if args.action == "install":
         return service.install(settings, log, daemon=daemon, name=name, port=port, plugins=getattr(args, "plugins", None),

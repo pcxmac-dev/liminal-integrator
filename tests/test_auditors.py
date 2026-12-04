@@ -255,7 +255,8 @@ def test_the_command_line_has_the_auditors(settings, capsys, monkeypatch):
     assert (args.action, args.symbols, args.func) == ("status", [], cli.cmd_audit)
     assert cli.build_parser().parse_args(["audit", "run", "AAA", "bbb"]).symbols == ["AAA", "bbb"]
     _with_a_hole(settings)
-    monkeypatch.setattr(lib, "log_to", lambda db: (lambda *_: None))
+    monkeypatch.setattr(lib, "log_to", lambda db, source=None: (lambda *_: None))
+    monkeypatch.setattr(lib, "install_logs", lambda *_: None)  # (the test process's own hooks are left alone)
     assert cli.cmd_audit(Namespace(action="sweep", symbols=[], limit=20), settings) == 0
     assert "sweep: 1 series" in capsys.readouterr().out
     assert cli.cmd_audit(Namespace(action="status", symbols=[], limit=20), settings) == 0

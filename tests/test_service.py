@@ -444,3 +444,16 @@ def test_a_named_integrators_task_quotes_a_path_with_a_space(tmp_path):
     db = tmp_path / "My Data" / "liminal.db"
     script = service.task_args("install", name="paper", db_path=db, port=8786)[-1]
     assert "--name paper --db " + '"' + str(db) + '"' + " --port 8786'" in script
+
+
+def test_each_process_names_its_source_in_its_log_lines(tmp_path, monkeypatch):
+    """liminal-libs 1.115.0: every line of liminal.log carries `[pid N source]` after its stamp: `integrator` for
+    serve and the service, `fetcher` for the fetcher's host process, `auditor` for the auditors' runs."""
+    settings = _settings(tmp_path)
+    logs: dict = {}
+    monkeypatch.setattr(service, "run", lambda s, log, **kw: logs.setdefault("serve", log) and 0)
+    monkeypatch.setattr(cli.fetcher, "run_host", lambda s, log=None, port=None, rescan=None: logs.setdefault("host", log))
+    monkeypatch.setattr(lib.config, "load_settings", lambda *a, **kw: settings)
+    assert cli.main(["serve", "--no-browser"]) == 0 and cli.main(["host"]) == 0
+    assert logs["serve"].source == "integrator" and logs["host"].source == "fetcher"
+    assert logs["serve"].path == settings.db_path.parent / "logs" / "liminal.log"

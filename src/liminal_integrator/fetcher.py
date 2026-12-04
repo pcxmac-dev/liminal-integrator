@@ -463,7 +463,8 @@ class Fetcher:
         self.check_active(store, now)
         self.check_auditors(store, now)
         if self.pass_due(store, now):
-            self.standing_pass(store, now)
+            with lib.timed(self.log, "fetcher: pass"):  # its time (liminal-libs 1.115.0)
+                self.standing_pass(store, now)
         self.settle_feeds()
         self.write_status(store, now)
 
@@ -920,7 +921,9 @@ class Fetcher:
 
     def _run_plugins(self) -> None:
         try:
-            out = lib.runner.Runner(lambda: lib.Store(self.db_path, check_same_thread=False), self.settings, self.log).run()
+            with lib.timed(self.log, "fetcher: the plugins' own fetching"):  # each plugin's pass is timed too
+                out = lib.runner.Runner(lambda: lib.Store(self.db_path, check_same_thread=False), self.settings,
+                                        self.log).run()
             for p, o in out.items():
                 self.log(f"fetcher: {p}: " + ", ".join(f"{k} {v}" for k, v in o.items() if v))
         except Exception as e:  # noqa: BLE001 - the plugins' workers failing is theirs
@@ -1006,11 +1009,13 @@ def run_host(settings, log: Log | None = None, port: int | None = None, rescan: 
     page server's now (kept for the callers). Returns why the host stopped (its clients gone). Once its work has
     ended, the integrator's app is stopped (1.14.0): its parts first (the fetcher, its writes secured), then its
     plugins told together under one deadline and let go; until then they were left attached at the host's end."""
-    log = log or lib.log_to(settings.db_path)
+    log = log or lib.log_to(settings.db_path, source="fetcher")
     h = lib.Host(HOST, settings.db_path, log=log)
-    f = Fetcher(settings, log)
+    with lib.timed(log, "fetcher: started"):  # its start's phases (liminal-libs 1.115.0)
+        f = Fetcher(settings, log)
     f.host = h
-    attached = f.app.attach_plugins()  # the stock-data plugins, with the integrator's login
+    with lib.timed(log, "fetcher: plugins attached"):
+        attached = f.app.attach_plugins()  # the stock-data plugins, with the integrator's login
     log(f"fetcher: {len(attached)} plugins attached: {', '.join(attached) or 'none'}")
     f.page_url = page_url_of(page_port() if port is None else port)
     return h.serve(f.run, secure=f.app.stop, handle=f.handle)
