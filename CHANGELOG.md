@@ -1,5 +1,17 @@
 # Changelog
 
+## 1.18.1 (2026-12-04)
+
+A request is served by a run that synced its symbol in the second it was asked. `check_active` weighed the feed's
+`synced_at` (stamped to the second, `Store.set_synced`) against the tick's time of the ask (to the microsecond): B3's
+run reads its files in under a second, so PETR4.SA asked at 08:20:36.6 and synced at 08:20:36 read as not served,
+and once the run ended the request failed ("served by no feed; b3: its run ended without it") with its daily bars
+stored. The ask is weighed to the second now. Found while making a watched B3 listing open at once (liminal-charts
+0.2.28: opening, or watching, a manual feed's listing asks the fetcher for it; its end-to-end test drives this
+fetcher and fails on 1.18.0 for this). `__version__` said 1.17.0 since 1.18.0; it says 1.18.1 with the project.
+Tests: a run that served the symbol in the second it was asked serves the request (fails with the comparison to the
+microsecond put back).
+
 ## 1.18.0 (2026-12-03)
 
 The fetcher plans with what the plugins' capability scans found (the user, 2026-12-03, after changing their Massive

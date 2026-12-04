@@ -602,7 +602,10 @@ class Fetcher:
             for name in a["feeds"]:
                 row = next(iter(store.watchlist(name, a["symbol"])), None)
                 synced = _aware(row["synced_at"]) if row is not None else None
-                if synced is not None and synced >= a["asked"]:
+                # 1.18.1: weighed to the second, as the run stamps it (Store.set_synced): a run that served the symbol
+                # in the second it was asked (B3 reading its files in under a second) read as one that ended without
+                # it, and the request failed ("served by no feed") with its bars stored
+                if synced is not None and synced >= a["asked"].replace(microsecond=0):
                     served.append(name)
                 elif name in away:  # another's run of the feed (installation, or a run started by hand): pending, not ended
                     a.setdefault("away", set()).add(name)

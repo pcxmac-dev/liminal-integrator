@@ -376,6 +376,26 @@ def test_a_request_on_a_manual_feed_says_it_reads_the_files_you_imported(setting
         assert "massive: manual downloads only: it reads the files you imported (its page lists the ones it still "                "wants)" in row["detail"]
 
 
+def test_a_run_that_served_the_symbol_in_the_second_it_was_asked_served_it(settings, monkeypatch, runs):
+    """1.18.1: a run stamps a symbol synced to the second (Store.set_synced), the fetcher's tick its ask to the
+    microsecond. B3's run reads its files in under a second (PETR4.SA opened on the live app, 2026-12-04): served in
+    the second it was asked, it read as a run that ended without it, and the request failed ("served by no feed")
+    with its bars stored. Fails with the comparison to the microsecond put back."""
+    asked = NOW.replace(microsecond=600_000)
+    f, log = _fetcher(settings, monkeypatch)
+    f.last_pass, f.next_due = time.monotonic(), NOW + timedelta(days=1)
+    with lib.Store(settings.db_path, check_same_thread=False) as store:
+        store.watch("massive", ["SPCX"], "minute", exchange="XNAS")
+        r = store.request_put("SPCX", by="chart", now=asked)
+        f.tick(store, asked)
+        assert store.request_get(r["id"])["state"] == "collecting" and "massive" in runs
+        store.set_synced("massive", "SPCX", asked + timedelta(milliseconds=300))  # stamped NOW's second
+        runs["massive"].lives = 0  # and its run ended: it had nothing more to do
+        f.tick(store, asked + timedelta(seconds=1))
+        row = store.request_get(r["id"])
+        assert row["state"] == "done" and row["detail"] == "served by massive", row["detail"]
+
+
 def test_the_fetcher_answers_its_clients_and_runs_until_its_host_stops_it(settings, monkeypatch, runs):
     monkeypatch.setattr(fetcher, "TICK_SECONDS", 0.05)
     f, log = _fetcher(settings, monkeypatch)
