@@ -346,7 +346,9 @@ def test_an_integrator_named_on_the_command_line_keeps_its_folders_in_the_tests_
     assert cli.main(["serve", "--name", "paper", "--plugins", "none", "--no-browser"]) == 0
     db = Path(os.environ["LIMINAL_DB"])
     assert db == lib.layout.data_dir() / "paper" / "liminal.db" and db.is_relative_to(tmp_path)
-    assert (db.parent / "logs").is_dir()  # its log folder, made in the test's own
+    # 1.18.3 (liminal-libs 1.116.0, D23): no folder of old text logs is made beside it (its records go to the log
+    # folder's process files); what it makes is the test's own
+    assert not (db.parent / "logs").exists() and db.parent.is_relative_to(tmp_path)
 
 
 def test_the_link_holds_the_fetcher_while_a_page_is_in_touch_and_asks_it_over_the_pipe(tmp_path, monkeypatch):
@@ -448,14 +450,17 @@ def test_a_named_integrators_task_quotes_a_path_with_a_space(tmp_path):
 
 def test_each_process_names_its_source_in_its_log_lines(tmp_path, monkeypatch):
     """liminal-libs 1.115.0: every line of liminal.log carries `[pid N source]` after its stamp: `integrator` for
-    serve and the service, `fetcher` for the fetcher's host process, `auditor` for the auditors' runs."""
+    serve and the service, `fetcher` for the fetcher's host process, `auditor` for the auditors' runs. 1.18.3
+    (liminal-libs 1.116.0, D23): the records' sources are app-integrator and host-fetcher, the names given kept as
+    `short`."""
     settings = _settings(tmp_path)
     logs: dict = {}
     monkeypatch.setattr(service, "run", lambda s, log, **kw: logs.setdefault("serve", log) and 0)
     monkeypatch.setattr(cli.fetcher, "run_host", lambda s, log=None, port=None, rescan=None: logs.setdefault("host", log))
     monkeypatch.setattr(lib.config, "load_settings", lambda *a, **kw: settings)
     assert cli.main(["serve", "--no-browser"]) == 0 and cli.main(["host"]) == 0
-    assert logs["serve"].source == "integrator" and logs["host"].source == "fetcher"
+    assert logs["serve"].short == "integrator" and logs["host"].short == "fetcher"
+    assert logs["serve"].source == "app-integrator" and logs["host"].source == "host-fetcher"
     assert logs["serve"].path == settings.db_path.parent / "logs" / "liminal.log"
 
 
@@ -469,7 +474,8 @@ def test_each_process_stamps_its_own_records(tmp_path, monkeypatch, installed_lo
     monkeypatch.setattr(lib.config, "load_settings", lambda *a, **kw: settings)
     assert cli.main(["serve", "--no-browser"]) == 0 and cli.main(["host"]) == 0
     assert cli.cmd_service(Namespace(action="run", daemon=False), settings) == 0
-    assert installed_logs == [("integrator", "integrator"), ("fetcher", "fetcher"), ("integrator", "integrator")]
+    assert installed_logs == [("integrator", "app-integrator"), ("fetcher", "host-fetcher"),
+                              ("integrator", "app-integrator")]
 
 
 def test_the_fetchers_pass_is_timed_in_its_log():

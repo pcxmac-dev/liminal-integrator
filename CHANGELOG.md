@@ -1,5 +1,13 @@
 # Changelog
 
+## 1.18.3 (2026-12-04)
+
+On liminal-libs 1.116.1 (D23's T37 and its review fixes; its floor now): each process writes its own file of records
+under the log folder, and the library's Logger is a shim. No source change here; the tests follow D23's names (the T37
+review's M2): serve's and the service's log source is `app-integrator` and the fetcher host's `host-fetcher` (the
+names given kept as `short`), and a named integrator no longer makes a `logs` folder beside its database. The tests
+fail on liminal-libs 1.115.1 and pass on 1.116.1.
+
 ## 1.18.2 (2026-12-04)
 
 Timestamps on every log for performance review (the user, 2026-12-04; liminal-libs 1.115.0, its floor now). Each

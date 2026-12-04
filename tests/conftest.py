@@ -175,7 +175,8 @@ def no_real_nodes(monkeypatch):
 def installed_logs(monkeypatch):
     """A command run here installs no logging handler or excepthook in the test process (liminal-libs 1.115.0's
     logs.install, which serve, host, the service and the auditors call): each call is recorded instead, as
-    (source, log's source), for a test to see that its entry point asked for it."""
+    (source, log's source), for a test to see that its entry point asked for it. 1.18.3: the log's source is D23's
+    (liminal-libs 1.116.0: app-integrator, host-fetcher), its `short` the name the entry point gave."""
     from liminal_integrator import lib
 
     said = []

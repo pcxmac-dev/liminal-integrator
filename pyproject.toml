@@ -4,7 +4,7 @@ build-backend = "setuptools.build_meta"
 
 [project]
 name = "liminal-integrator"
-version = "1.18.2"  # the integrator's own release (CHANGELOG.md)
+version = "1.18.3"  # the integrator's own release (CHANGELOG.md)
 description = "The Liminal integrator: the fetcher, which takes requests for symbols, assesses the work over the plugins and collects, and serves the data; a service when you want it to."
 readme = "README.md"
 requires-python = ">=3.10"
@@ -13,7 +13,7 @@ requires-python = ">=3.10"
 # installed in the app's venv to build against.
 # the library it calls (lib.py), and the app for the page and data API it serves (liminal_charts.gui.server)
 # (1.90.0: the platform core the integrator inherits, apps/platform.py, and the Databases section, apps/databases.py)
-dependencies = ["liminal-libs>=1.115.0", "liminal-charts"]
+dependencies = ["liminal-libs>=1.116.1", "liminal-charts"]
 
 [project.optional-dependencies]
 dev = ["pytest>=8"]
