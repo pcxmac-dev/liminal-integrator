@@ -1,5 +1,25 @@
 # Changelog
 
+## 1.17.0 (2026-12-03)
+
+Manual downloads (liminal-libs 1.114.0, plugin API 2.5; the user, 2026-12-03: "in the case where downloading
+automatically is forbidden, allow for the plugin tab, to either download them manually, or to proxy to a browser to
+allow manually downloading, and then searching the computer for the recent download"). A feed whose source's terms
+forbid automated collection (B3's COTAHIST files, plugin-integrator-b3 0.4.0) declares it, and the fetcher never
+fetches for it:
+
+- **The standing pass** (`Fetcher.standing_pass`) leaves such a feed alone and names it in its line ("manual downloads
+  only (their sources' terms forbid automated collection), nothing new imported: b3"; the answer's `manual`). Its run
+  reads only the files the person imported, so the pass holds it only when an import is newer than the feed's latest
+  run (`liminal_libs.sources.manual.awaiting_load`), never on the clock alone. A ledger that cannot be read holds
+  nothing on a guess.
+- **A request** (`Fetcher.take_requests`) whose plan has such a feed says so in its detail ("b3: manual downloads only:
+  it reads the files you imported (its page lists the ones it still wants)"); its run is held as any feed's, since it
+  reads local files only.
+- The page's part (the files wanted, Find my downloads, Import) is the charts' code the integrator serves
+  (liminal-charts 0.2.24): no new route here, so routes.py and app.py are as they were. Requires liminal-libs >= 1.114.0.
+- Tests: the pass leaving a manual feed alone and holding it once an import waits; a request's detail.
+
 ## 1.16.3 (2026-12-01, provisional)
 
 Its tests keep nothing in this PC's data folder nor in the user's environment (Monday list item 12: tests that write

@@ -21,6 +21,8 @@ from liminal_libs.sources import apis, feed_closed, feed_profiles, providers, su
 from liminal_libs.sources.registry import SELECTION_VAR, plugin_fetchers, plugins_loaded, select, selection  # noqa: F401
 from liminal_libs.sources.registry import databases, errors as plugin_errors  # noqa: F401 - the database plugins (1.61.0)
 from liminal_libs.sources.registry import auditors  # noqa: F401 - the auditors' plugin (1.64.0)
+from liminal_libs.sources import manual  # noqa: F401 - manual downloads (1.17.0; liminal-libs 1.114.0, plugin API 2.5)
+from liminal_libs.sources.registry import manual_only  # noqa: F401 - a feed whose source forbids automated collection
 from liminal_libs.storage import Store, read_only, set_read_only  # noqa: F401
 from liminal_libs.storage.common import Behind  # noqa: F401
 from liminal_libs.storage.databases import ENGINES as DATABASE_ENGINES, Refusal  # noqa: F401

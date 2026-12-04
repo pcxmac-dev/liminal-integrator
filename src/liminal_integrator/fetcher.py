@@ -504,6 +504,11 @@ class Fetcher:
                 there = [name for name in a.feeds if name in away]
                 held = [name for name in a.feeds if name not in away and self.hold_feed(name)]
                 detail = f"on {', '.join(held)}" if held else "" if there else "no feed's run could be started"
+                hand = [name for name in a.feeds if lib.manual_only(name)]
+                if hand:  # 1.17.0: nothing is fetched for them; their runs read the files the person imported
+                    detail += ("; " if detail else "") + "; ".join(
+                        f"{name}: manual downloads only: it reads the files you imported (its page lists the ones it "
+                        "still wants)" for name in hand)
                 if there:
                     detail += ("; " if detail else "") + ", ".join(f"{name} fetching {_where(away[name])}" for name in there)
                 if a.retired:
@@ -835,13 +840,18 @@ class Fetcher:
             return {"started": [], "why": "the whole database is locked"}
         assessor = Assessor(store, s, now)
         profiles = assessor.profiles  # the feeds set up here
-        started, going, unset = [], [], []
+        started, going, unset, manual = [], [], [], []
         for name in lib.providers():
             if not (profiles.get(name) and profiles[name].assets):
                 unset.append(name)  # not set up here (its key): nothing it could fetch
                 continue
             if lib.feed_closed(s, name):
                 continue  # a closed archive: every symbol's archive is complete
+            if lib.manual_only(name) and not self._import_waiting(store, name):
+                # 1.17.0: its source's terms forbid automated collection (plugin API 2.5): nothing is ever fetched for
+                # it, and its run (which reads only the files the person imported) is held only when an import waits
+                manual.append(name)
+                continue
             if name in busy and name not in self.feeds:
                 going.append(name)
                 continue
@@ -863,9 +873,20 @@ class Fetcher:
         self.log(f"fetcher: pass: {', '.join(started) or 'no feed'} held"
                  + (f"; fetching already: {', '.join(going)}" if going else "")
                  + (f"; not set up here: {', '.join(unset)}" if unset else "")
+                 + (f"; manual downloads only (their sources' terms forbid automated collection), nothing new "
+                    f"imported: {', '.join(manual)}" if manual else "")
                  + "; the extras in a process of their own"
                  + (f"; nothing new before {self.next_due.astimezone(lib.ET):%a %H:%M} ET" if self.next_due else ""))
-        return {"started": started, "going": going, "unset": unset}
+        return {"started": started, "going": going, "unset": unset, "manual": manual}
+
+    @staticmethod
+    def _import_waiting(store, name: str) -> bool:
+        """Whether a file the person imported for a manual feed waits for its run (liminal_libs.sources.manual:
+        imported after its latest run began). A ledger that cannot be read: no (nothing is held on a guess)."""
+        try:
+            return bool(lib.manual.awaiting_load(store, name))
+        except Exception:  # noqa: BLE001
+            return False
 
     def _run_plugins(self) -> None:
         try:

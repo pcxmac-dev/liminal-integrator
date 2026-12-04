@@ -298,7 +298,8 @@ def test_the_standing_pass_holds_every_feed_and_waits_for_new_data(settings, mon
     store = lib.Store(settings.db_path, check_same_thread=False)
     assert f.pass_due(store, NOW)  # never run
     f.tick(store, NOW)
-    assert set(runs) == set_up - {"tiingo"} and f.by_pass == set(runs) and f.history is not None
+    manual = {n for n in set_up if lib.manual_only(n)}  # a feed whose source forbids automated collection (b3)
+    assert set(runs) == set_up - {"tiingo"} - manual and f.by_pass == set(runs) and f.history is not None
     assert "massive" in runs and "tiingo" not in runs
     assert spawned[-1][1:] == ["-m", "liminal_charts", "sync", "--extras-only"]  # the app's module (host.APP_MODULE)
     assert f.next_due is not None and f.next_due > NOW and f.last_pass_at == NOW
@@ -338,6 +339,41 @@ def test_the_standing_pass_leaves_a_feed_fetching_elsewhere_alone_and_says_which
     monkeypatch.setattr(lib.proc, "run_holders", lambda p: {None: 99})  # the whole database locked (its data being moved)
     assert f.standing_pass(store, NOW)["why"] == "the whole database is locked"
     store.close()
+
+
+def test_the_standing_pass_leaves_a_manual_feed_alone_until_an_import_waits(settings, monkeypatch, runs):
+    """1.17.0 (liminal-libs 1.114.0, plugin API 2.5): a feed whose source's terms forbid automated collection is never
+    fetched for; its run reads only the files the person imported, so the pass holds it only when an import is newer
+    than its latest run, and names it in its line otherwise."""
+    waiting = {"bitstamp": False}
+    monkeypatch.setattr(lib, "manual_only", lambda name: object() if name == "bitstamp" else None)
+    monkeypatch.setattr(lib.manual, "awaiting_load", lambda store, name: waiting.get(name, False))
+    f, log = _fetcher(settings, monkeypatch)
+    with lib.Store(settings.db_path, check_same_thread=False) as store:
+        out = f.standing_pass(store, NOW)
+        assert out["manual"] == ["bitstamp"] and "bitstamp" not in runs and "bitstamp" not in out["started"]
+        assert "massive" in runs  # the others as before
+        assert any("manual downloads only (their sources' terms forbid automated collection), nothing new imported: "
+                   "bitstamp" in m for m in log)
+        waiting["bitstamp"] = True  # a file imported after its latest run began: its run reads it
+        out = f.standing_pass(store, NOW + timedelta(seconds=1))
+        assert out["manual"] == [] and "bitstamp" in runs and "bitstamp" in out["started"]
+    # a ledger that cannot be read holds nothing on a guess
+    monkeypatch.setattr(lib.manual, "awaiting_load", lambda store, name: (_ for _ in ()).throw(sqlite3.OperationalError("x")))
+    assert fetcher.Fetcher._import_waiting(None, "bitstamp") is False
+
+
+def test_a_request_on_a_manual_feed_says_it_reads_the_files_you_imported(settings, monkeypatch, runs):
+    monkeypatch.setattr(lib, "manual_only", lambda name: object() if name == "massive" else None)
+    f, log = _fetcher(settings, monkeypatch)
+    f.last_pass, f.next_due = time.monotonic(), NOW + timedelta(days=1)
+    with lib.Store(settings.db_path, check_same_thread=False) as store:
+        store.watch("massive", ["SPCX"], "minute", exchange="XNAS")
+        r = store.request_put("SPCX", by="chart", now=NOW)
+        f.take_requests(store, NOW)
+        row = store.request_get(r["id"])
+        assert row["state"] == "collecting" and "massive" in runs
+        assert "massive: manual downloads only: it reads the files you imported (its page lists the ones it still "                "wants)" in row["detail"]
 
 
 def test_the_fetcher_answers_its_clients_and_runs_until_its_host_stops_it(settings, monkeypatch, runs):
