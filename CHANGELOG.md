@@ -1,5 +1,19 @@
 # Changelog
 
+## 1.18.0 (2026-12-03)
+
+The fetcher plans with what the plugins' capability scans found (the user, 2026-12-03, after changing their Massive
+subscriptions: "did the capabilities scan catch it and adjust fetching?"). Every liminal_charts command applies the
+plans the scans found where the user set none (`Scans.apply`), so each feed's run (a liminal_charts process) always
+fetched on them; the fetcher itself read the settings once at its start without them, so its assessing (a request's
+offers and jobs), its standing pass and its wake-up (`next_due`) saw the user's or the default plans: Massive's
+classes found paid (plugin-integrator-massive 0.4.0 finds every class's plan) were planned here as free, with the free
+plan's delays. `Fetcher.planned` gives the settings with the scans' plans, read again every `PLANS_S` (60 s) and at
+once when the settings are replaced (the database, reading-only and offline settings stay the fetcher's own; scans
+that cannot be read leave the settings as they are, said in the log); `tick`, `pass_due` and `standing_pass` use it.
+Tests: the standing pass assesses with the plan a scan found (fails with the fix undone), the user's own setting wins,
+unreadable scans change nothing.
+
 ## 1.17.0 (2026-12-03)
 
 Manual downloads (liminal-libs 1.114.0, plugin API 2.5; the user, 2026-12-03: "in the case where downloading

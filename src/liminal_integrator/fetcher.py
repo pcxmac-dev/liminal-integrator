@@ -65,6 +65,7 @@ NAME_VAR = "LIMINAL_INTEGRATOR_NAME"  # this integrator's name when it is not th
 SERVE_TIMEOUT_S = 6 * 3600  # a request whose feeds have not served it by then has failed
 STATUS_EVERY_S = 30.0  # the status written at least this often while something goes on
 SWEEP_LOOK_S = 60.0  # whether the auditors' sweep is due is looked at this often (auditors.py)
+PLANS_S = 60.0  # the plans the plugins' capability scans found are read again this often (Fetcher.planned)
 OWNER = "integrator"  # the owner the extras and the auditors are written under in the process ledger (lifecycle)
 CHILD_STOP_S = 10.0  # the extras and the auditors are given this long to stop when asked, then killed with their trees
 STOP_VAR = "LIMINAL_STOP_EVENT"  # a child's own stop event (Windows), named in its environment (listen_for_stop)
@@ -310,6 +311,7 @@ class Fetcher:
         self.ended = threading.Event()  # set once run's end has secured its writes (signal waits for it)
         self.audit_asks: dict[int, bool] = {}  # an audit asked for -> whether a process was started for it
         self._sweep_looked = 0.0  # when the sweep was last looked at for being due (monotonic)
+        self._planned: tuple | None = None  # (the settings, when, them with the scans' plans): Fetcher.planned
         self.workers: threading.Thread | None = None  # the plugins that fetch on their own
         self.active: dict[int, dict] = {}  # request id -> its symbol, feeds, when asked, its detail
         self.taken_back: dict[int, tuple[str, str]] = {}  # a request taken whose step raised -> (state, detail) still to write
@@ -322,6 +324,31 @@ class Fetcher:
         self.ticks = 0
         self._status_at = 0.0
         self._status_last: str | None = None
+
+    def planned(self):
+        """The settings with the plans the plugins' capability scans found, each where the user set none
+        (lib.sourcing.Scans.apply, as every liminal_charts command applies them at its start; 1.18.0). The feeds'
+        runs always had them (each is a liminal_charts process); the fetcher's own assessing, standing pass and wake-up
+        (next_due) saw only the user's or the default plans, so a plan the scan found paid (Massive's futures, the
+        user's 2026-12-03 subscriptions) was planned here as free. Read again every PLANS_S, and at once when the
+        settings are replaced; the database, reading and offline settings stay this fetcher's own. A scan that cannot
+        be read: the settings as they are."""
+        now = time.monotonic()
+        held = self._planned
+        if held is not None and held[0] is self.settings and now - held[1] < PLANS_S:
+            return held[2]
+        s = self.settings
+        try:
+            out = lib.sourcing.Scans.apply(s)
+        except Exception as e:  # noqa: BLE001 - the scans kept are a help; fetching goes on without them
+            self.log(f"fetcher: the plugins' scanned plans could not be read ({type(e).__name__}: {e}); your settings as they are")
+            out = s
+        if out is not s:
+            from dataclasses import replace
+
+            out = replace(out, db_path=s.db_path, read_only=s.read_only, offline=s.offline)
+        self._planned = (s, now, out)
+        return out
 
     # -- what clients ask (the host's handle, and the fetcher's own page) -------------------------
     def wake_up(self) -> None:
@@ -449,7 +476,7 @@ class Fetcher:
         paused = lib.collector.pause_state(store, now)
         if paused and paused.get("halt"):
             return
-        s = self.settings
+        s = self.planned()  # 1.18.0: the scans' plans too
         if s.read_only:
             return  # reading only (LIMINAL_READONLY): a request is another fetcher's to take; nothing is written here
         if s.offline and self.fetcher_elsewhere():
@@ -808,7 +835,7 @@ class Fetcher:
     def pass_due(self, store, now: datetime) -> bool:
         """Whether a standing pass is due: asked for, or never run; else PASS_HOURS after the last
         and new data possible since (next_due), or a run stopped short (its caps: more to do)."""
-        s = self.settings
+        s = self.planned()
         if s.offline or s.read_only:
             return False
         with self.lock:
@@ -826,7 +853,7 @@ class Fetcher:
         """One pass: every feed set up here held (its run started if none goes; a closed archive and
         a feed fetching elsewhere left alone), the closed months' copy, the extras in a process of
         their own, the plugins that fetch on their own. Not while fetching is paused or halted."""
-        s = self.settings
+        s = self.planned()  # 1.18.0: the scans' plans too (each feed's offers and the next wake-up)
         with self.lock:
             self.pass_asked = False
             self.last_pass, self.last_pass_at = time.monotonic(), now

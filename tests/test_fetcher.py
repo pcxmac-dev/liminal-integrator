@@ -487,3 +487,44 @@ def _stopped():
     stop = threading.Event()
     stop.set()
     return stop
+
+
+# -- the plans the plugins' scans found (1.18.0) ---------------------------------------------------------------------
+def _future_plan(s) -> tuple[str, int | None]:
+    t = lib.config.asset_tier(s.for_source("massive").tier, "future")
+    return t.name, t.requests_per_minute
+
+
+def test_the_fetcher_plans_with_what_the_scans_found_where_you_set_none(settings, monkeypatch, runs):
+    """Every liminal_charts command applies the plans the scans found (Scans.apply); the fetcher's assessing, standing
+    pass and wake-up did not, so Massive's futures found paid (the user's subscriptions, 2026-12-03) were planned here
+    on the free plan's 5 requests a minute and 8 hours' delay."""
+    from liminal_libs.sources.registry import Scanned
+
+    store = lib.Store(settings.db_path, check_same_thread=False)
+    lib.sourcing.Scans.keep(store, "massive", Scanned((), {"MASSIVE_TIER": "advanced", "MASSIVE_TIER_FUTURES": "advanced"}))
+    f, _ = _fetcher(settings, monkeypatch)
+    assert _future_plan(f.settings) == ("free", 5)  # the settings as read: the default plan
+    planned = f.planned()
+    assert _future_plan(planned) == ("advanced", None) and planned.for_source("massive").tier.name == "advanced"
+    assert (planned.db_path, planned.read_only, planned.offline) == (settings.db_path, False, False)  # this fetcher's own
+    assert f.planned() is planned  # read again only every PLANS_S
+    seen = []
+    real = fetcher.Assessor
+    monkeypatch.setattr(fetcher, "Assessor", lambda store, s, now=None: seen.append(s) or real(store, s, now))
+    f.standing_pass(store, NOW)
+    assert seen and all(_future_plan(s) == ("advanced", None) for s in seen)  # its pass plans with the scans' plans
+    # yours wins: the settings replaced, read again at once
+    f.settings = replace(lib.config.load_settings(env={"MASSIVE_API_KEY": "k", "MASSIVE_TIER_FUTURES": "free"}, env_file=None),
+                         db_path=settings.db_path)
+    assert _future_plan(f.planned()) == ("free", 5) and f.planned().for_source("massive").tier.name == "advanced"
+    store.close()
+
+
+def test_scans_that_cannot_be_read_leave_the_settings_as_they_are(settings, monkeypatch):
+    f, log = _fetcher(settings, monkeypatch)
+
+    def broken(s):
+        raise sqlite3.DatabaseError("file is not a database")
+    monkeypatch.setattr(lib.sourcing.Scans, "apply", staticmethod(broken))
+    assert f.planned() is f.settings and any("could not be read" in m for m in log)
