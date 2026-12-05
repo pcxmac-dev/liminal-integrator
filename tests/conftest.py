@@ -176,7 +176,9 @@ def installed_logs(monkeypatch):
     """A command run here installs no logging handler or excepthook in the test process (liminal-libs 1.115.0's
     logs.install, which serve, host, the service and the auditors call): each call is recorded instead, as
     (source, log's source), for a test to see that its entry point asked for it. 1.18.3: the log's source is D23's
-    (liminal-libs 1.116.0: app-integrator, host-fetcher), its `short` the name the entry point gave."""
+    (liminal-libs 1.116.0: app-integrator, host-fetcher), its `short` the name the entry point gave. 1.19.0 (T41): no
+    entry point calls it any more (each is a Terminal, whose start installs the library's bridges): kept, so a call
+    that comes back is recorded here rather than installed in the test process, and a test can see none came."""
     from liminal_integrator import lib
 
     said = []

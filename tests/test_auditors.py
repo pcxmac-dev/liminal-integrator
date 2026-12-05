@@ -258,7 +258,11 @@ def test_the_command_line_has_the_auditors(settings, capsys, monkeypatch, instal
     monkeypatch.setattr(lib, "log_to", lambda db, source=None: (lambda *_: None))
     assert cli.cmd_audit(Namespace(action="sweep", symbols=[], limit=20), settings) == 0
     assert "sweep: 1 series" in capsys.readouterr().out
-    assert [source for source, _ in installed_logs] == ["auditor"]  # its records stamped (the conftest's recorder)
+    # 1.19.0 (T41): its records under its Terminal (terminal.Command: app-integrator, `audit sweep`), whose start
+    # installs the library's bridges; lib.install_logs is not called (the conftest's recorder stays empty)
+    from liminal_libs.logbook.emitter import state
+
+    assert state().identity.fields == {"command": "audit sweep"} and installed_logs == []
     assert cli.cmd_audit(Namespace(action="status", symbols=[], limit=20), settings) == 0
     out = capsys.readouterr().out
     assert "no plugin: the defaults" in out and "findings: 1 open" in out and "hole" in out and "massive:AAA" in out

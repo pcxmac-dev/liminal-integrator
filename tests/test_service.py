@@ -451,31 +451,39 @@ def test_a_named_integrators_task_quotes_a_path_with_a_space(tmp_path):
 def test_each_process_names_its_source_in_its_log_lines(tmp_path, monkeypatch):
     """liminal-libs 1.115.0: every line of liminal.log carries `[pid N source]` after its stamp: `integrator` for
     serve and the service, `fetcher` for the fetcher's host process, `auditor` for the auditors' runs. 1.18.3
-    (liminal-libs 1.116.0, D23): the records' sources are app-integrator and host-fetcher, the names given kept as
-    `short`."""
+    (liminal-libs 1.116.0, D23): the records' sources are app-integrator and host-fetcher. 1.19.0 (T41): each is
+    given its Terminal's emitter (terminal.Command), the old file beside the database its legacy."""
     settings = _settings(tmp_path)
     logs: dict = {}
     monkeypatch.setattr(service, "run", lambda s, log, **kw: logs.setdefault("serve", log) and 0)
-    monkeypatch.setattr(cli.fetcher, "run_host", lambda s, log=None, port=None, rescan=None: logs.setdefault("host", log))
+    monkeypatch.setattr(cli.fetcher, "run_host",
+                        lambda s, log=None, port=None, rescan=None: logs.setdefault("host", log))
     monkeypatch.setattr(lib.config, "load_settings", lambda *a, **kw: settings)
     assert cli.main(["serve", "--no-browser"]) == 0 and cli.main(["host"]) == 0
-    assert logs["serve"].short == "integrator" and logs["host"].short == "fetcher"
     assert logs["serve"].source == "app-integrator" and logs["host"].source == "host-fetcher"
-    assert logs["serve"].path == settings.db_path.parent / "logs" / "liminal.log"
-
+    assert logs["serve"].kind == "app" and logs["host"].kind == "host"
+    args = Namespace(command="fetcher", action="serve")
+    assert cli.Command.of(args).at(settings.db_path).legacy == settings.db_path.parent / "logs" / "liminal.log"
 
 
 def test_each_process_stamps_its_own_records(tmp_path, monkeypatch, installed_logs):
     """The log-timestamps review (M3): serve, the fetcher's host and the service's run each install the library's
-    handlers (records, warnings, an uncaught traceback stamped in liminal.log); undone, this fails."""
+    handlers (records, warnings, an uncaught traceback); undone, this fails. 1.19.0 (T41): the process's Terminal
+    installs them as it starts (liminal-libs' bridges), each under its own identity; lib.install_logs is not called."""
     settings = _settings(tmp_path)
+    monkeypatch.setenv("LIMINAL_LOG_DIR", str(tmp_path / "log"))
+    monkeypatch.setenv("LIMINAL_LOG_PINNED", "1")
+    installed: list = []
+    monkeypatch.setattr(lib.logbook.bridges, "install", lambda st, **kw: installed.append(st.identity.source))
     monkeypatch.setattr(service, "run", lambda s, log, **kw: 0)
     monkeypatch.setattr(cli.fetcher, "run_host", lambda s, log=None, port=None, rescan=None: "")
     monkeypatch.setattr(lib.config, "load_settings", lambda *a, **kw: settings)
-    assert cli.main(["serve", "--no-browser"]) == 0 and cli.main(["host"]) == 0
-    assert cli.cmd_service(Namespace(action="run", daemon=False), settings) == 0
-    assert installed_logs == [("integrator", "app-integrator"), ("fetcher", "host-fetcher"),
-                              ("integrator", "app-integrator")]
+    for way in (lambda: cli.main(["serve", "--no-browser"]), lambda: cli.main(["host"]),
+                lambda: cli.cmd_service(Namespace(action="run", daemon=False), settings)):
+        lib.logbook.terminal_end(2.0)
+        assert way() == 0
+    lib.logbook.terminal_end(2.0)
+    assert installed == ["app-integrator", "host-fetcher", "app-integrator"] and installed_logs == []
 
 
 def test_the_fetchers_pass_is_timed_in_its_log():

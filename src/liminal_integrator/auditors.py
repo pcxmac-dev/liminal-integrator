@@ -21,7 +21,7 @@ from datetime import datetime, timedelta, timezone
 from http import HTTPStatus
 from pathlib import Path
 
-from . import lib
+from . import lib, terminal
 
 CLAIM = "audit"  # the auditors' process: one on a database
 WHAT = ("audit", "sweep")  # what the page may ask: what waits in the cache (and a symbol), or a sweep now
@@ -108,7 +108,9 @@ def run(settings, log=print, sweep: bool = False, symbols=(), stop=None) -> dict
     when one is due or asked (`sweep`), else what waits in the cache. Returns what was done, in numbers. A copy that
     reads only, and a database another auditors' process is on, are left alone and said. `stop` (1.14.0): asked
     before each series (Sweep.run's); stopped, the sweep's cursor keeps its place and an audit asked for is left
-    open, handed to the auditors again by the next fetcher."""
+    open, handed to the auditors again by the next fetcher. `log` (1.19.0, T41): the command's emitter, kept as it is;
+    any other callable stays an extra output beside the records of app-integrator (terminal.emitter)."""
+    log = terminal.emitter(log, terminal.SOURCE, "command")
     db = Path(settings.db_path)
     if settings.read_only:
         log("auditors: this copy reads only (LIMINAL_READONLY): nothing is audited from here")
@@ -155,8 +157,25 @@ def _work(settings, db: Path, policy, log, sweep: bool, symbols, stop=None) -> d
         else:
             for r in asks:
                 store.request_update(r["id"], state="done", detail=words)
-    log(f"auditors: {words}")
+    # 1.19.0 (T41): a run's line with its numbers as fields; warn when a pull audited did not match its copy
+    found = (out.get("cache") or {}).get("mismatch", 0)
+    log.log("warn" if found else "info", f"auditors: {words}", **figures(out))
     return out
+
+
+def figures(out: dict) -> dict:
+    """A run's numbers as a record's fields (each part's series, days, pulls, holes, absent, settled; the cache's
+    pulls, mismatches, recovered and removed), at most a few dozen plain numbers."""
+    fields: dict = {}
+    for name in ("symbols", "sweep", "cache"):
+        got = out.get(name)
+        if isinstance(got, dict):
+            for k, v in got.items():
+                if isinstance(v, (int, float)) and not isinstance(v, bool):
+                    fields[f"{name}_{k}"] = v
+    if out.get("stopped"):
+        fields["stopped"] = True
+    return fields
 
 
 def said(out: dict) -> str:
@@ -179,7 +198,9 @@ def command(args, settings) -> int:
     """`liminal-integrator audit run|sweep|status [SYMBOL...]`: `run` is what the fetcher starts (the audits asked
     for, a sweep when due, else what waits in the cache); `sweep` runs one now; `status` says where the auditors
     stand; symbols after `run` are gone over now, out of turn."""
-    log = lib.log_to(settings.db_path, source="auditor")
+    # 1.19.0 (D23, T41): a Terminal (terminal.Command): app-integrator, kind command, `audit ACTION` in its fields; the
+    # auditors' run, its logging records and an uncaught traceback go to its process file (the library's bridges)
+    log = terminal.Command.of(args, "audit").at(settings.db_path).log
     if args.action == "status":
         from .app import IntegratorApp
 
@@ -204,7 +225,6 @@ def command(args, settings) -> int:
     from .fetcher import listen_for_stop
 
     stop = listen_for_stop()  # its starter's TERM (1.14.0): its stop event on Windows, SIGTERM elsewhere
-    lib.install_logs("auditor", log)
     with lib.timed(log, f"auditors: {args.action}"):  # the run's time (liminal-libs 1.115.0)
         out = run(settings, log, sweep=args.action == "sweep", symbols=args.symbols, stop=stop.is_set)
     print(said(out) if "note" not in out else out["note"])

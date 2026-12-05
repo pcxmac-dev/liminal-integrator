@@ -44,7 +44,7 @@ import time
 from pathlib import Path
 from typing import Callable
 
-from . import fetcher, lib
+from . import fetcher, lib, terminal
 
 TASK_NAME = "LiminalIntegrator"
 UNIT_NAME = "liminal-integrator"
@@ -57,18 +57,19 @@ PAGE_DOWN_S = 5.0  # what the page's server is given to end once told to
 Log = Callable[[str], None]
 
 
-class FetcherLink:
+class FetcherLink(lib.Terminal):
     """This process's hold on the fetcher host over the pipe, for the page and data API served here
     (lib.page()): attached at a page's first request (`touch`; the fetcher started if none answers),
     let go once no page has been in touch for QUIET_SECONDS (`watch_quiet`; the daemon's own hold
     keeps the fetcher up regardless); its status, a wake and a pass asked over the pipe (what the
     page server asks of a fetcher: `status`, `wake_up`, `ask_pass`). `held=False`: a process that reads only
     (LIMINAL_READONLY) holds and starts no fetcher: one here would have nothing to do, and the page reads the status
-    the fetcher that writes on this database left in the file."""
+    the fetcher that writes on this database left in the file. A Terminal (1.19.0, D23 T41): `log` its emitter, the
+    integrator's (app-integrator: a given emitter kept as it is, a plain callable an extra output)."""
 
     def __init__(self, db_path: Path, log: Log = print, held: bool = True):
         self.db_path = Path(db_path)
-        self.log = log
+        self.log = terminal.emitter(log, terminal.SOURCE, "app")
         self.held = held
         self._lock = threading.Lock()
         self._att = None
@@ -188,6 +189,7 @@ def stop_event():
 
 def watch_stop_event(event, stop: threading.Event, log: Log = print, every: float | None = None) -> None:
     """`stop` set once `event` is (a thread, until `stop`); the event given back at the end."""
+    log = terminal.emitter(log, terminal.SOURCE, "app")
     try:
         while not stop.wait(STOP_LOOK_S if every is None else every):
             if event.is_set():
@@ -240,7 +242,7 @@ def page_url(port: int | None = None) -> str | None:
     port = fetcher.page_port() if port is None else port
     if port is None:
         return None
-    return f"http://127.0.0.1:{port}/" if port else "a free port (logs/liminal.log says which)"
+    return f"http://127.0.0.1:{port}/" if port else "a free port (its log says which)"
 
 
 def _does(daemon: bool, port: int | None = None) -> str:
@@ -331,6 +333,7 @@ class LogonTask:
         self.daemon, self.name, self.db_path, self.port, self.plugins = daemon, name, db_path, port, plugins
 
     def install(self, log: Log) -> int:
+        log = terminal.emitter(log, terminal.SOURCE, "command")
         task = task_name(self.name)
         runs = "`liminal-integrator " + " ".join(command(self.daemon, self.name, self.db_path, self.port, self.plugins)[3:]) + "`"
         code = _call(task_args("install", self.daemon, self.name, self.db_path, self.port, self.plugins))
@@ -340,7 +343,8 @@ class LogonTask:
                 f"the keys among them, are its); started now: {_does(self.daemon, self.port)}. `service remove"
                 f"{' --name ' + self.name if self.name else ''}` takes it away.")
         else:
-            log(f"service: the task {task} could not be registered (the Task Scheduler's answer is above)")
+            log.error(f"service: the task {task} could not be registered (the Task Scheduler's answer is above)",
+                      code=code)
         return code
 
     def remove(self, log: Log) -> int:
@@ -359,11 +363,16 @@ class UserUnit:
         self.db_path, self.daemon, self.name, self.port, self.plugins = db_path, daemon, name, port, plugins
 
     def install(self, log: Log) -> int:
+        log = terminal.emitter(log, terminal.SOURCE, "command")
         path = unit_path(self.name)
         path.parent.mkdir(parents=True, exist_ok=True)
         path.write_text(unit_text(self.db_path, self.daemon, self.name, self.port, self.plugins), encoding="utf-8")
         code = (_call(["systemctl", "--user", "daemon-reload"])
                 or _call(["systemctl", "--user", "enable", "--now", unit_name(self.name)]))
+        if code:  # (1.19.0, T41: systemctl's refusal said as one, never as "enabled and started")
+            log.error(f"service: the unit {path} could not be enabled and started (systemctl's answer is above)",
+                      code=code)
+            return code
         log(f"service: the unit {path} is enabled and started: {_does(self.daemon, self.port)}. To run it without a "
             f"login: `loginctl enable-linger {os.environ.get('USER', '')}`. The unit does not see your shell's variables: "
             "give it the keys through the OS keyring or systemd's encrypted credentials (your choice), never a file this "
@@ -382,17 +391,19 @@ class UserUnit:
         return _call(["systemctl", "--user", "status", unit_name(self.name), "--no-pager"])
 
 
-class Service:
+class Service(lib.Terminal):
     """The integrator's service: installed at your logon on this platform (LogonTask on Windows, a
     UserUnit on Linux; `installer`), removed, asked for its status, or run here (`run`: its page,
     and the fetcher while a page is in touch, or held for good as the daemon). An integrator of
     its own has a `name` (its task or unit named for it), `port` and `plugins` baked into what the
     service runs, and its database named outright (`db_path`: the one given, else the settings').
-    The module's functions of the same names are these, for the command line."""
+    The module's functions of the same names are these, for the command line. A Terminal (1.19.0, D23 T41): `log`
+    its emitter, the integrator's (app-integrator: the command's, kept as it is; a plain callable an extra output)."""
 
     def __init__(self, settings, log: Log = print, daemon: bool = False, name: str = "", port: int | None = None,
                  plugins: str | None = None, db_path: Path | None = None, until_quiet: bool = False):
-        self.settings, self.log, self.daemon = settings, log, daemon
+        self.settings, self.daemon = settings, daemon
+        self.log = terminal.emitter(log, terminal.SOURCE, "app")
         self.name, self.port, self.plugins = name, port, plugins
         self.db_path = db_path if db_path is not None else settings.db_path if name else None  # baked when named
         self.until_quiet = until_quiet  # the page server ends once no page has been in touch for a while
@@ -409,8 +420,8 @@ class Service:
     def install(self) -> int:
         installer = self.installer
         if installer is None:
-            self.log("service: only Windows (a task at logon) and Linux (a systemd user unit) are supported; "
-                     "`liminal-integrator serve` runs it here meanwhile")
+            self.log.warn("service: only Windows (a task at logon) and Linux (a systemd user unit) are supported; "
+                          "`liminal-integrator serve` runs it here meanwhile")
             return 2
         return installer.install(self.log)
 
@@ -463,7 +474,8 @@ class Service:
         link = frame = served = None
         port = fetcher.page_port() if port is None else port
         if port is None and not daemon:
-            log("service: LIMINAL_FETCHER_PORT is off (no page) and the fetcher is not held (--daemon): nothing to run")
+            log.warn("service: LIMINAL_FETCHER_PORT is off (no page) and the fetcher is not held (--daemon): nothing "
+                     "to run")
             return 2
         if port is not None:
             from .app import IntegratorApp  # the page's hold on the integrator's plugins, with their login
@@ -478,7 +490,7 @@ class Service:
                     lib.page()(settings, port, **kw)
                 except Exception as e:  # noqa: BLE001 - whatever it was, there is no page: the service ends with it
                     failed.append(e)
-                    log(f"service: the page could not be served ({type(e).__name__}: {e}); the service ends")
+                    log.exception(f"service: the page could not be served ({type(e).__name__}: {e}); the service ends")
                     stop.set()
 
             frame = IntegratorApp(log=log, db_path=settings.db_path)  # its databases: the view's
@@ -507,7 +519,7 @@ class Service:
         while not stop.is_set():
             att = lib.attach_fetcher(settings.db_path, log=log)
             if att is None:
-                log(f"service: no fetcher answered; asked again in {RESTART_SECONDS:g} s")
+                log.warn(f"service: no fetcher answered; asked again in {RESTART_SECONDS:g} s")
                 stop.wait(RESTART_SECONDS)
                 continue
             log(f"service: the fetcher is up (pid {att.host_pid})")
@@ -516,7 +528,7 @@ class Service:
             if stop.is_set():
                 att.detach()
                 break
-            log(f"service: the fetcher ended; started again in {RESTART_SECONDS:g} s")
+            log.warn(f"service: the fetcher ended; started again in {RESTART_SECONDS:g} s")
             stop.wait(RESTART_SECONDS)
         self._end(served, link, frame)
         if failed:

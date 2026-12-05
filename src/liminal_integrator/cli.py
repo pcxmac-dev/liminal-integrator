@@ -13,6 +13,7 @@ import os
 from pathlib import Path
 
 from . import fetcher, lib, service
+from .terminal import Command
 
 
 def cmd_fetcher(args, settings) -> int:
@@ -22,14 +23,15 @@ def cmd_fetcher(args, settings) -> int:
     no page has been in touch for a while); `status` shows its stack and state;
     `request SYMBOL...` asks it for symbols; `pass` asks for a standing pass now; `cancel --id N`
     takes a request back; `host` runs a fetcher here, in the foreground, nothing holding it."""
-    # each line names its source (liminal-libs 1.115.0): the fetcher's own process, else the integrator's
-    log = lib.log_to(settings.db_path, source="fetcher" if args.action == "host" else "integrator")
+    # 1.19.0 (D23, T41): the command is a Terminal (terminal.Command): host-fetcher for the fetcher's own process,
+    # app-integrator for serve (the app) and for the other actions (kind command, `fetcher ACTION` in their fields);
+    # its records, its logging records and an uncaught traceback go to its process file (the library's bridges)
+    cmd = Command.of(args, "fetcher").at(settings.db_path)
+    log = cmd.log
     if args.action == "host":
-        lib.install_logs("fetcher", log)  # its logging records and an uncaught traceback, stamped into its log
         fetcher.run_host(settings, log, port=args.port)
         return 0
     if args.action == "serve":
-        lib.install_logs("integrator", log)
         return service.run(settings, log, open_browser=not args.no_browser, port=args.port, daemon=args.daemon,
                            until_quiet=bool(getattr(args, "until_quiet", False)))
     if args.action == "status":
@@ -59,9 +61,12 @@ def cmd_fetcher(args, settings) -> int:
             rows = [store.request_put(stored_ticker(t), kinds=args.kinds.split(","), by="cli") for t in args.symbols]
         for r in rows:
             print(f"#{r['id']} {r['symbol']}: {r['state']} ({','.join(r['kinds'])})")
+        cmd.kept("info", "fetcher request: " + ", ".join(f"#{r['id']} {r['symbol']}" for r in rows),
+                 requests=[r["id"] for r in rows], kinds=args.kinds)
         held = lib.attach_fetcher(settings.db_path, log)
         if held is None:
-            print("no fetcher answered: the requests wait on its stack for the next one")
+            cmd.said("warn", "no fetcher answered: the requests wait on its stack for the next one",
+                     requests=[r["id"] for r in rows])
             return 1
         try:
             held.ask(wake=True)
@@ -76,11 +81,12 @@ def cmd_fetcher(args, settings) -> int:
             return 2
         with lib.Store(settings.db_path) as store:
             ok = store.request_cancel(args.id)
-        print(f"#{args.id}: {'cancelled' if ok else 'not open'}")
+        cmd.said("info", f"#{args.id}: {'cancelled' if ok else 'not open'}", request=args.id, cancelled=ok)
         return 0 if ok else 1
     held = lib.attach_fetcher(settings.db_path, log)  # pass
     if held is None:
-        print("no fetcher answered (and none could be started): see logs/liminal.log")
+        cmd.said("warn", "no fetcher answered (and none could be started): see the host-fetcher records in the "
+                         f"log folder ({lib.logbook.folder()})")
         return 1
     try:
         print(json.dumps(held.ask(**{"pass": True})))
@@ -102,12 +108,11 @@ def cmd_audit(args, settings) -> int:
 def cmd_service(args, settings) -> int:
     """The integrator's service from your logon (service.py): install, remove, status, or run (what
     the installed service runs: `serve` without the browser); `--daemon` holds the fetcher for good."""
-    log = lib.log_to(settings.db_path, source="integrator")
+    log = Command.of(args, "service").at(settings.db_path).log  # 1.19.0 (T41): `service run` the app, the rest commands
     daemon = bool(getattr(args, "daemon", False))
     name = getattr(args, "name", None) or ""
     port = getattr(args, "port", None)
     if args.action == "run":
-        lib.install_logs("integrator", log)
         return service.run(settings, log, daemon=daemon, port=port)
     if args.action == "install":
         return service.install(settings, log, daemon=daemon, name=name, port=port, plugins=getattr(args, "plugins", None),
@@ -219,10 +224,13 @@ def main(argv: list[str] | None = None) -> int:
     if not argv or argv[0] in ACTIONS:  # `liminal-integrator serve`: the fetcher's actions at the top
         argv = ["fetcher", *argv]
     args = build_parser().parse_args(argv)
+    # 1.19.0 (D23, T41): the command line is the process's first frame: its Terminal started now, before the settings
+    # are read, so whatever fails from here on is a record of its source too (terminal.Command)
+    cmd = Command.of(args)
     try:
         apply_instance(args)
     except ValueError as e:
-        print(e)
+        cmd.said("error", str(e))
         return 2
     # The settings read through the integrator's login (apps.Login, the root authorization): the user
     # environment until a daemon holds a login session of its own, so nothing changes hands differently yet.
@@ -232,5 +240,5 @@ def main(argv: list[str] | None = None) -> int:
         lib.auditing.set_policy(lib.auditing.policy_of(settings))  # the auditors' policy: its plugin's, else the defaults
         return args.func(args, settings)
     except (lib.Behind, lib.LinkError) as e:  # a database on another system's drive that this software is ahead of
-        print(e, file=sys.stderr)  # (said, not altered), or one whose own system cannot be reached to open it
+        cmd.said("error", str(e), err=True)  # (said, not altered), or one whose own system cannot be reached to open it
         return 2

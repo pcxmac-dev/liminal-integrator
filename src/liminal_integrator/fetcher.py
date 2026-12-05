@@ -54,7 +54,7 @@ from datetime import datetime, timezone
 from pathlib import Path
 from typing import Callable
 
-from . import lib
+from . import lib, terminal
 
 HOST = lib.FETCHER
 KINDS = lib.KINDS  # what a request can ask about a symbol today (the contract's verbs bring the rest)
@@ -272,21 +272,25 @@ def assess(store, settings, symbol: str, kinds=("bars",), now: datetime | None =
 
 
 # -- the fetcher ---------------------------------------------------------------------------------
-class Fetcher:
-    """The fetcher's work and state (one per process: the host `fetcher`)."""
+class Fetcher(lib.Terminal):
+    """The fetcher's work and state (one per process: the host `fetcher`). A Terminal (1.19.0, D23 T41): `log` its
+    emitter, source host-fetcher (a given emitter kept as it is; a plain callable an extra output beside the records);
+    a line that reports a failure has its level (warn, error, error with its traceback)."""
 
     def __init__(self, settings, log: Log = print, db_path: Path | None = None, login=None):
         from .app import IntegratorApp  # app.py imports lib; nothing of the fetcher
 
         self.settings = settings
         self.db_path = Path(db_path or settings.db_path)
-        self.log = log
+        self.log = terminal.emitter(log, terminal.HOST_SOURCE, "host")
         # The integrator as an app of the frame (app.py): its plugins, attached at the host's start
         # (run_host) with its login, the one way to their keys (the user environment until a daemon
         # holds a login session of its own). 1.16.0: with this fetcher's database, so its database plugins speak of
         # the same data folder when a store's pick names one of their instances (liminal-libs 1.91.0 stores.py: the
         # instance is opened through its plugin's `open`, here, in this process).
-        self.app = IntegratorApp(log=log, login=login, db_path=self.db_path)
+        # (T41: the app's own source, app-integrator, which its plugins' records name as their app; a test's list given
+        # as `log` is passed on)
+        self.app = IntegratorApp(log=terminal.app_log(log), login=login, db_path=self.db_path)
         self.app.fetcher = self  # one of its parts (IntegratorApp.parts): its writes secured before its plugins end
         self.login = self.app.login
         self.stop = threading.Event()
@@ -341,7 +345,8 @@ class Fetcher:
         try:
             out = lib.sourcing.Scans.apply(s)
         except Exception as e:  # noqa: BLE001 - the scans kept are a help; fetching goes on without them
-            self.log(f"fetcher: the plugins' scanned plans could not be read ({type(e).__name__}: {e}); your settings as they are")
+            self.log.warn(f"fetcher: the plugins' scanned plans could not be read ({type(e).__name__}: {e}); your "
+                          "settings as they are")
             out = s
         if out is not s:
             from dataclasses import replace
@@ -420,8 +425,8 @@ class Fetcher:
                 now = datetime.now(timezone.utc)
                 try:
                     self.tick(store, now)
-                except Exception as e:  # noqa: BLE001 - a tick's failure is logged; the next comes
-                    self.log(f"fetcher: {type(e).__name__}: {e}")
+                except Exception as e:  # noqa: BLE001 - a tick's failure is logged, with its traceback; the next comes
+                    self.log.exception(f"fetcher: {type(e).__name__}: {e}")
                 self.wake.wait(TICK_SECONDS)
                 self.wake.clear()
         finally:
@@ -521,11 +526,12 @@ class Fetcher:
                     a = assessor.assess(r["symbol"], kinds)
                 except Exception as e:  # noqa: BLE001 - this request fails; the next goes on
                     store.request_update(r["id"], state="failed", detail=f"could not be assessed: {type(e).__name__}: {e}", now=now)
-                    self.log(f"fetcher: {r['symbol']}: could not be assessed: {type(e).__name__}: {e}")
+                    self.log.warn(f"fetcher: {r['symbol']}: could not be assessed: {type(e).__name__}: {e}",
+                                  request=r["id"])
                     continue
                 if not a.feeds:
                     store.request_update(r["id"], state="failed", plan=a.as_dict(), detail=a.note or "nothing to collect", now=now)
-                    self.log(f"fetcher: {r['symbol']}: {a.note or 'nothing to collect'}")
+                    self.log.warn(f"fetcher: {r['symbol']}: {a.note or 'nothing to collect'}", request=r["id"])
                     continue
                 lib.collector.request_priority(store, a.symbol, now)
                 # a feed another installation is fetching is not started here (its run would be refused): that run
@@ -565,7 +571,8 @@ class Fetcher:
             self.active.pop(r["id"], None)
             self.audit_asks.pop(r["id"], None)
             self.taken_back[r["id"]] = (state, detail)
-        self.log(f"fetcher: {r['symbol']}: {state}: {type(e).__name__}: {e}")
+        self.log.log("warn" if retry else "error", f"fetcher: {r['symbol']}: {state}: {type(e).__name__}: {e}",
+                     request=r["id"])
         self.settle_taken_back(store, now)
         return retry
 
@@ -634,7 +641,7 @@ class Fetcher:
             store.request_update(rid, state=state, detail=detail, now=now)
             with self.lock:
                 self.active.pop(rid, None)
-            self.log(f"fetcher: {a['symbol']}: {detail}")
+            self.log.log("info" if served else "warn", f"fetcher: {a['symbol']}: {detail}", request=rid)
 
     # -- the other installations on this database ----------------------------------------------
     def feeds_elsewhere(self) -> dict:
@@ -747,7 +754,7 @@ class Fetcher:
             else:
                 self._kill(child)
                 out[kind] = "killed"
-                self.log(f"fetcher: the {kind} did not end within {timeout:g} s of being asked to stop: killed")
+                self.log.warn(f"fetcher: the {kind} did not end within {timeout:g} s of being asked to stop: killed")
             self._forget_child(child)
         if out:
             self.log("fetcher: " + ", ".join(f"the {k} {how}" for k, how in out.items()))
@@ -757,7 +764,7 @@ class Fetcher:
         event = self.stop_events.get(id(child))
         if self.by_event:
             if event is None or not self.set_event(getattr(event, "name", "")):
-                self.log("fetcher: a child's stop event could not be set: it is killed at its deadline")
+                self.log.warn("fetcher: a child's stop event could not be set: it is killed at its deadline")
             return
         try:
             child.send_signal(signal.SIGTERM)
@@ -820,7 +827,8 @@ class Fetcher:
                 store.request_update(request_id, state="failed", detail="the auditors ended before it", now=now)
                 with self.lock:
                     self.audit_asks.pop(request_id, None)
-                self.log(f"fetcher: the auditors ended before the audit asked for (#{request_id})")
+                self.log.warn(f"fetcher: the auditors ended before the audit asked for (#{request_id})",
+                              request=request_id)
             else:
                 waiting = True
         due = False
@@ -929,7 +937,7 @@ class Fetcher:
             for p, o in out.items():
                 self.log(f"fetcher: {p}: " + ", ".join(f"{k} {v}" for k, v in o.items() if v))
         except Exception as e:  # noqa: BLE001 - the plugins' workers failing is theirs
-            self.log(f"fetcher: the plugins' own fetching failed: {type(e).__name__}: {e}")
+            self.log.exception(f"fetcher: the plugins' own fetching failed: {type(e).__name__}: {e}")
 
     def _spawn(self, args: list[str], kind: str = "child"):
         """A process of the fetcher's own (the extras, the auditors) through lifecycle.spawn (1.14.0): written in
@@ -1012,6 +1020,9 @@ def run_host(settings, log: Log | None = None, port: int | None = None, rescan: 
     ended, the integrator's app is stopped (1.14.0): its parts first (the fetcher, its writes secured), then its
     plugins told together under one deadline and let go; until then they were left attached at the host's end."""
     log = log or lib.log_to(settings.db_path, source="fetcher")
+    # 1.19.0 (D23, T41): the host's emitter, source host-fetcher (a shim given by charts' `host fetcher`, or the
+    # command's emitter, made the same): the Host, the Fetcher and these lines write its records
+    log = terminal.emitter(log, terminal.HOST_SOURCE, "host")
     h = lib.Host(HOST, settings.db_path, log=log)
     with lib.timed(log, "fetcher: its objects built"):  # its start's phases (liminal-libs 1.115.0)
         f = Fetcher(settings, log)

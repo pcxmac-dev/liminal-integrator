@@ -1,5 +1,50 @@
 # Changelog
 
+## 1.19.0 (2026-12-05)
+
+D23's T41 (Desktop/planning/logs/2026-12-03/net-logging/design-v2-final.md, §1.2 and §5.1 step 2): the integrator's
+command lines and auditors as Terminals, their failure lines leveled. On liminal-libs 1.116.5 (its floor now: the
+Terminal base, App and Host as Terminals, `logbook.frame`, the bridges; T37 to T37d).
+
+- **Each run of the command line is a Terminal** (`terminal.Command`, a `liminal_libs.terminal.Terminal`), started as
+  soon as the arguments are read, before the settings, so a failure there is a record too. By D23's source table:
+  `host` is `host-fetcher` (kind host); `serve` and `service run` are `app-integrator` (kind app); `status`,
+  `request`, `pass`, `cancel`, `service install|remove|status` and `audit run|sweep|status` are `app-integrator` of kind
+  command, with `fetcher request`, `audit run` and the like in their records' `command` field (until now the fetcher's
+  and the service's commands wrote as the app itself, and the auditors as `auditor`); an integrator named with
+  `--name` adds `integrator`. The Terminal's start installs the library's bridges (logging's records, warnings, an
+  uncaught traceback), so `lib.install_logs` is no longer called; `logs/liminal.log` beside the database is named in
+  the process file's header as its old file, for the apps' panels. Charts' `fetcher` and `service`, which call these
+  entry points with their own parser's arguments, get the same.
+- **`Fetcher`, `Service` and `FetcherLink` inherit the Terminal base.** Their `log` is an emitter: the one given kept
+  as it is, a shim (charts' `host fetcher`) made into host-fetcher's own, a plain callable (a test's list) an extra
+  output beside the records. `run_host` gives the Host and the Fetcher one emitter, host-fetcher's. The Fetcher's app
+  keeps its own source, app-integrator, which its plugins' records name as their app.
+- **Failure lines have their levels** (no level guessed from the words at run time, D23 Q16): a tick that raised and
+  the plugins' own fetching failing are `error` with their tracebacks; a request served by no feed, with nothing to
+  collect or not assessed, a request waiting again after a busy database, a child killed at its deadline, a stop event
+  that could not be set, an audit whose process ended first, scans that could not be read, no fetcher answering, the
+  fetcher ended, no platform that installs, nothing to run, and a database change not asked of a platform that is down
+  are `warn`; a request that could not be started, the task not registered and the page not served are `error`.
+  Everything else stays `info`.
+- **The command line's outcomes are records as well as printed:** a request asked (its ids and kinds), no fetcher
+  answering (warn), a request cancelled, the settings' failure and a name that cannot be one (error). Each is printed
+  once for the person and kept unechoed, so a person's console never shows it twice.
+- **The auditors' run line** carries its numbers as fields (`sweep_series`, `sweep_holes`, `cache_pulls`,
+  `cache_mismatch`, ...) and is `warn` when a pull audited did not match its copy.
+- **A systemd unit that could not be enabled and started** is said as an `error` and its code returned; until now
+  the same words as a success followed systemctl's refusal.
+- `page_url` names "its log" for a free port, not `logs/liminal.log`, which no process writes since liminal-libs
+  1.116.0.
+
+Tests (tests/test_terminals.py, 23 new; three updated in test_service.py and test_auditors.py): each way in a
+Terminal of its own source, kind and fields; the work given the command's emitter and the old file named in the
+header; a failure before the settings an `error` record; the command line's outcomes kept once, never echoed to a
+person's console; the Fetcher, the Service and the FetcherLink Terminals, the app's own source; every leveled line at
+its level, the tracebacks kept; the auditors' figures and their `warn`; the unit's refusal; and, end to end, the
+auditors' command's records in its process file. No process starts and no port opens; each Terminal writes the test's
+own folder. Every new test fails with its change undone (13 undo checks, logs/2026-12-05/t41/undo.log).
+
 ## 1.18.3 (2026-12-04)
 
 On liminal-libs 1.116.1 (D23's T37 and its review fixes; its floor now): each process writes its own file of records

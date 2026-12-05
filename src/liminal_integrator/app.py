@@ -206,8 +206,8 @@ class IntegratorApp(lib.Platform):
         except lib.Refused as e:
             if e.status != HTTPStatus.SERVICE_UNAVAILABLE:
                 raise
-            self.log(f"{self.NAME}: {instances.text_of(body, 'plugin')} {instances.text_of(body, 'action')} not asked: "
-                     f"{e.reason}")
+            self.log.warn(f"{self.NAME}: {instances.text_of(body, 'plugin')} {instances.text_of(body, 'action')} not "
+                          f"asked: {e.reason}")  # (1.19.0, T41: a failure, said as one; the App's log is its emitter)
             raise lib.Refused(HTTPStatus.SERVICE_UNAVAILABLE, PLATFORM_DOWN) from None
         forget = getattr(self.databases, "forget", None)
         if callable(forget):

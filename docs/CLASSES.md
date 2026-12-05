@@ -71,6 +71,15 @@ class Integrator {
   +attach() Attachment
   +ask(message)
 }
+class Terminal {
+  <<liminal-libs terminal.py, D23>>
+  +log : Emitter
+  +terminal_identity()
+}
+class Command {
+  <<terminal.py, a run of the command line>>
+  +said(level, text), kept(level, text)
+}
 class Fetcher {
   +run(stop)
   +handle(message)
@@ -112,6 +121,10 @@ Integrator <|.. Fetcher : realizes
 Fetcher --> Assessor
 Fetcher --> MassivePlugin : loads, asks for data
 Service --> FetcherLink
+Terminal <|-- Fetcher
+Terminal <|-- Service
+Terminal <|-- FetcherLink
+Terminal <|-- Command
 FetcherLink --> Attachment
 Attachment ..> Host : pipe
 Host --> Fetcher : runs
@@ -151,3 +164,10 @@ or `tools/set-key.ps1`, never written to a file.
   attaches it (started if none answers), quiet lets it go; status, wake and pass over the pipe.
 - The command line (cli.py): `serve`, `status`, `request`, `pass`, `cancel`, `host`; `service
   install|remove|status|run`; `apply_instance` for `--name`, `--db`, `--plugins`.
+- Terminals (1.19.0, D23's T41; terminal.py): each run of the command line is a `Command`, a Terminal of
+  liminal-libs, started before its settings are read: `host` is `host-fetcher` (kind host), `serve` and
+  `service run` are `app-integrator` (kind app), every other action `app-integrator` of kind command with
+  `fetcher request`, `service install`, `audit run` and the like in its records' `command` field (and
+  `integrator` when it has a name). `Fetcher`, `Service` and `FetcherLink` inherit the base too; their records
+  and the auditors' go to the process's own file under the log folder, a failure at its level (warn, error, or
+  error with its traceback), everything else at info.
