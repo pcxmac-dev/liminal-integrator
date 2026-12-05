@@ -4,8 +4,25 @@ from __future__ import annotations
 
 import os
 import subprocess
+from contextlib import contextmanager
 
 import pytest
+
+KEPT_SIGNALS = ("SIGINT", "SIGTERM", "SIGBREAK")  # the handlers a test gives back (1.19.1, the T41 review's n7)
+
+
+@contextmanager
+def kept_signals():
+    """The handlers of KEPT_SIGNALS as they were, given back at the end: a service run in a test's main thread sets
+    its own (SIGINT among them: left, Ctrl+C on the test run set a dead event instead of stopping pytest)."""
+    import signal
+
+    old = {n: signal.getsignal(getattr(signal, n)) for n in KEPT_SIGNALS if hasattr(signal, n)}
+    try:
+        yield
+    finally:
+        for n, was in old.items():
+            signal.signal(getattr(signal, n), was)
 
 
 @pytest.fixture(autouse=True)
@@ -89,9 +106,8 @@ def no_found_limits(monkeypatch):
 def no_stop_events_or_signals(monkeypatch, tmp_path):
     """1.14.0 (Monday list item 38): tests never open, set or wait on a real stop event (the integrator's named events
     on Windows), never end a process through the lifecycle (its table, killer and ledger are stand-ins), and never
-    leave a test's SIGTERM handler behind. A test that wants the real StopEvent class gives it a stand-in kernel32."""
-    import signal
-
+    leave a test's SIGTERM, SIGBREAK or (1.19.1) SIGINT handler behind (kept_signals). A test that wants the real
+    StopEvent class gives it a stand-in kernel32."""
     from liminal_libs import lifecycle
 
     class Never:
@@ -107,12 +123,9 @@ def no_stop_events_or_signals(monkeypatch, tmp_path):
     monkeypatch.setattr(lifecycle, "StopEvent", Never)
     monkeypatch.setattr(lifecycle, "set_stop_event", lambda name, k32=None: False)
     monkeypatch.setenv(lifecycle.LEDGER_VAR, str(tmp_path / "processes.json"))
-    old = {n: signal.getsignal(getattr(signal, n)) for n in ("SIGTERM", "SIGBREAK") if hasattr(signal, n)}
     table = lifecycle.FakeTable()
-    with lifecycle.standins(table=table, killer=table, ledger=lifecycle.MemoryLedger()):
+    with kept_signals(), lifecycle.standins(table=table, killer=table, ledger=lifecycle.MemoryLedger()):
         yield
-    for n, was in old.items():
-        signal.signal(getattr(signal, n), was)
     with lifecycle._MINE_LOCK:
         lifecycle._MINE.clear()
 

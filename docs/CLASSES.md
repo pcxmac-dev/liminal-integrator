@@ -78,6 +78,9 @@ class Terminal {
 }
 class Command {
   <<terminal.py, a run of the command line>>
+  +identity, log, legacy
+  +of(args, command)$ Command
+  +at(db_path) Command
   +said(level, text), kept(level, text)
 }
 class Fetcher {
@@ -170,4 +173,5 @@ or `tools/set-key.ps1`, never written to a file.
   `fetcher request`, `service install`, `audit run` and the like in its records' `command` field (and
   `integrator` when it has a name). `Fetcher`, `Service` and `FetcherLink` inherit the base too; their records
   and the auditors' go to the process's own file under the log folder, a failure at its level (warn, error, or
-  error with its traceback), everything else at info.
+  error with its traceback), everything else at info. 1.19.1: a command's lines are printed wherever its stdout
+  goes (masked off a console), the app's and the host's on a person's console only; each command line is a trace.

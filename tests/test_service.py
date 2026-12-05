@@ -473,8 +473,10 @@ def test_each_process_stamps_its_own_records(tmp_path, monkeypatch, installed_lo
     settings = _settings(tmp_path)
     monkeypatch.setenv("LIMINAL_LOG_DIR", str(tmp_path / "log"))
     monkeypatch.setenv("LIMINAL_LOG_PINNED", "1")
+    from liminal_libs.logbook import bridges  # (1.19.1, the T41 review's m2: imported here, so the test runs alone)
+
     installed: list = []
-    monkeypatch.setattr(lib.logbook.bridges, "install", lambda st, **kw: installed.append(st.identity.source))
+    monkeypatch.setattr(bridges, "install", lambda st, **kw: installed.append(st.identity.source))
     monkeypatch.setattr(service, "run", lambda s, log, **kw: 0)
     monkeypatch.setattr(cli.fetcher, "run_host", lambda s, log=None, port=None, rescan=None: "")
     monkeypatch.setattr(lib.config, "load_settings", lambda *a, **kw: settings)

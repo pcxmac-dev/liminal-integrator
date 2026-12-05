@@ -59,6 +59,8 @@ from . import lib, terminal
 HOST = lib.FETCHER
 KINDS = lib.KINDS  # what a request can ask about a symbol today (the contract's verbs bring the rest)
 TICK_SECONDS = 2.0  # the loop looks at its requests and runs this often
+FOLD_SECONDS = 600.0  # a tick failing the same way: its traceback once, then its repeats counted this often
+FOLD_KINDS = 64  # the distinct failures of the tick remembered (the oldest forgotten first)
 PASS_HOURS = 1.0  # the standing pass, at most this often (LIMINAL_SYNC_HOURS)
 PAGE_PORT = 8785  # its page and data API (LIMINAL_FETCHER_PORT; 0: a free one; none: no page)
 NAME_VAR = "LIMINAL_INTEGRATOR_NAME"  # this integrator's name when it is not the only one (an instance of its own)
@@ -271,6 +273,15 @@ def assess(store, settings, symbol: str, kinds=("bars",), now: datetime | None =
     return Assessor(store, settings, now).assess(symbol, kinds)
 
 
+def _failure_of(e: BaseException) -> tuple:
+    """A failure told from another by its type and the line that raised it (its words may differ each time)."""
+    tb = e.__traceback__
+    while tb is not None and tb.tb_next is not None:
+        tb = tb.tb_next
+    where = (tb.tb_frame.f_code.co_filename, tb.tb_lineno) if tb is not None else (None, None)
+    return (type(e).__module__, type(e).__qualname__, *where)
+
+
 # -- the fetcher ---------------------------------------------------------------------------------
 class Fetcher(lib.Terminal):
     """The fetcher's work and state (one per process: the host `fetcher`). A Terminal (1.19.0, D23 T41): `log` its
@@ -326,6 +337,7 @@ class Fetcher(lib.Terminal):
         self.page_url: str | None = None
         self.host = None  # the Host serving this fetcher (its clients, for the status)
         self.ticks = 0
+        self._failing: dict[tuple, list] = {}  # a tick's failure (its type, where raised) -> [since, repeats, words]
         self._status_at = 0.0
         self._status_last: str | None = None
 
@@ -426,10 +438,12 @@ class Fetcher(lib.Terminal):
                 try:
                     self.tick(store, now)
                 except Exception as e:  # noqa: BLE001 - a tick's failure is logged, with its traceback; the next comes
-                    self.log.exception(f"fetcher: {type(e).__name__}: {e}")
+                    self.tick_failed(e)
+                self.say_repeats()
                 self.wake.wait(TICK_SECONDS)
                 self.wake.clear()
         finally:
+            self.say_repeats(every=True)
             self.let_go()
             try:
                 self.write_status(store, datetime.now(timezone.utc), force=True)
@@ -526,8 +540,9 @@ class Fetcher(lib.Terminal):
                     a = assessor.assess(r["symbol"], kinds)
                 except Exception as e:  # noqa: BLE001 - this request fails; the next goes on
                     store.request_update(r["id"], state="failed", detail=f"could not be assessed: {type(e).__name__}: {e}", now=now)
-                    self.log.warn(f"fetcher: {r['symbol']}: could not be assessed: {type(e).__name__}: {e}",
-                                  request=r["id"])
+                    # (1.19.1, the T41 review's m9: an unexpected failure, error with its traceback)
+                    self.log.exception(f"fetcher: {r['symbol']}: could not be assessed: {type(e).__name__}: {e}",
+                                       request=r["id"])
                     continue
                 if not a.feeds:
                     store.request_update(r["id"], state="failed", plan=a.as_dict(), detail=a.note or "nothing to collect", now=now)
@@ -559,6 +574,39 @@ class Fetcher(lib.Terminal):
                 if self._taken_failed(store, r, e, now):
                     break  # a busy database: the rest wait for the next tick too
 
+    def tick_failed(self, e: Exception) -> None:
+        """A tick that raised (called in its `except`). 1.19.1 (the T41 review's m6, Q2 (a)): the first time a failure
+        is seen (its type and the line that raised it), error with its traceback; its repeats are counted and said as
+        one error record with their count every FOLD_SECONDS (say_repeats), so a tick that keeps failing (a database
+        locked or closed under it) writes one traceback, not one every TICK_SECONDS (43,200 a day, about 80 MB)."""
+        words = f"fetcher: {type(e).__name__}: {e}"
+        key = _failure_of(e)
+        seen = self._failing.get(key)
+        if seen is not None:
+            seen[1] += 1
+            seen[2] = words
+            return
+        if len(self._failing) >= FOLD_KINDS:  # the oldest forgotten (its repeats said first)
+            oldest = next(iter(self._failing))
+            self._say(self._failing.pop(oldest))
+        self._failing[key] = [self.clock(), 0, words]
+        self.log.exception(words)
+
+    def say_repeats(self, every: bool = False) -> None:
+        """The repeats counted of each failure of the tick, said once FOLD_SECONDS have passed since they began to be
+        counted (`every`: all of them now, the loop's end)."""
+        now = self.clock()
+        for seen in self._failing.values():
+            if seen[1] and (every or now - seen[0] >= FOLD_SECONDS):
+                self._say(seen, now)
+
+    def _say(self, seen: list, now: float | None = None) -> None:
+        now = self.clock() if now is None else now
+        if seen[1]:
+            self.log.error(f"{seen[2]} ({seen[1]} more time{'s' if seen[1] != 1 else ''} in "
+                           f"{now - seen[0]:.0f} s; its traceback above, once)", repeats=seen[1])
+        seen[0], seen[1] = now, 0
+
     def _taken_failed(self, store, r: dict, e: Exception, now: datetime) -> bool:
         """A request taken whose next step raised. Until 1.13.2 it stayed assessing for the fetcher's life (the
         review of 2026-11-21, item 26): it was not in self.active, request_reset runs only at the start, so
@@ -571,8 +619,11 @@ class Fetcher(lib.Terminal):
             self.active.pop(r["id"], None)
             self.audit_asks.pop(r["id"], None)
             self.taken_back[r["id"]] = (state, detail)
-        self.log.log("warn" if retry else "error", f"fetcher: {r['symbol']}: {state}: {type(e).__name__}: {e}",
-                     request=r["id"])
+        words = f"fetcher: {r['symbol']}: {state}: {type(e).__name__}: {e}"
+        if retry:  # a busy database: it waits for the next tick
+            self.log.warn(words, request=r["id"])
+        else:  # (1.19.1, the T41 review's m9: unexpected, error with its traceback; called in the `except`)
+            self.log.exception(words, request=r["id"])
         self.settle_taken_back(store, now)
         return retry
 

@@ -1,5 +1,46 @@
 # Changelog
 
+## 1.19.1 (2026-12-05)
+
+The T41 review's fixes (Desktop/planning/logs/2026-12-05/t41/review.md: no blocker, one major, nine minors, seven
+nits), its three questions taken as recommended: Q1 (a), Q2 (a), Q3 (a).
+
+- **A command's log lines reach a stdout that is not a console again** (M1). From 1.19.0 they reached a person's
+  console only (the log thread's echo), so a pipe, a file, a script, CI, `| tee` and an agent's Bash tool lost
+  `service install`'s outcome and errors, the instructions after it, and the progress of `request --wait` and `pass`.
+  A Command of kind command now prints each of its lines wherever stdout goes, in `logs.line`'s form as 1.18.3's shim
+  did, masked as the record is when it is not a person's console; the record is marked echoed, so a console shows it
+  once. `serve`, `service run` and `host` (kinds app and host) keep D23's echo, a person's console only.
+- **Every print of ours is a console copy, never a second record** (m1, n2): `said` and the auditors' summary are
+  printed inside the library's `echoing()` (`terminal.shown`), as `logs.Logger.write` prints, so a windowless process
+  (pythonw; the auditors, started with DEVNULL) keeps one record of each, not two; off a console they are masked.
+- **A record said or kept names its caller's line** in `src` (cli.py's), not one line inside terminal.py (m4).
+- **A page that cannot be served is one error record** (m5), with its traceback, where it failed; the command line
+  prints it and keeps no second one. A settings failure, which no one else recorded, is still kept.
+- **A tick that keeps failing writes its traceback once** (m6, Q2 (a)): the first failure of a kind (its type and the
+  line that raised it) is `error` with its traceback; its repeats are counted and said as one `error` record with the
+  count (`repeats`) every 10 minutes (`FOLD_SECONDS`) and at the loop's end. Every 2 s it had been about 80 MB a day.
+- **The auditors' run line is `warn` when any part counts mismatches** (m7): the cache's today; a sweep's or the
+  symbols' once liminal-libs' `Sweep.run` counts them (a libs follow-up: a sweep's mismatching pull stays `info`
+  until then).
+- **A logon task whose start was refused** is `warn`, said as registered but not started now (its code), never as
+  "started now" (m8; the Windows twin of 1.19.0's systemd fix).
+- **A request that could not be assessed, and one that could not be started**, are `error` with their tracebacks
+  (m9); a busy database stays `warn`.
+- **The integrator's name in the records** (n1) is `--name`, else LIMINAL_INTEGRATOR_NAME (a named fetcher's
+  auditors inherit it), and only a name that can be one (a refused name is named nowhere).
+- **Each command line is a trace** (n4, Q3 (a), D23 §3.7): its records carry one trace id, the next command line's
+  another. The threads it starts (serve's page) begin their own.
+- `docs/CLASSES.md`'s `Command` lists `of`, `at`, `identity`, `legacy` and `log` (n5).
+
+Tests: 14 new in tests/test_terminals.py, three updated there (m9's levels and tracebacks; the "nothing to run"
+call's stop-event watcher ended with its test, n7) and one in test_service.py (m2: it imports the bridges itself, so
+it passes alone). The conftest gives back SIGINT too (n7: `kept_signals`). The review's m3, six lines of 1.19.0 no
+test held, each has one now. Every change fails its test undone (logs/2026-12-05/t41/fix-undo.log). Left as they
+were: lib.py's `install_logs` fallback (n6: dead with the floor at 1.116.5, kept for the conftest's recorder; its
+removal has no behaviour a test could hold); the libs findings (host.py's work failure at `info`, auditing.py's
+mismatching pull at `info`), liminal-libs' own.
+
 ## 1.19.0 (2026-12-05)
 
 D23's T41 (Desktop/planning/logs/2026-12-03/net-logging/design-v2-final.md, §1.2 and §5.1 step 2): the integrator's
@@ -29,9 +70,11 @@ Terminal base, App and Host as Terminals, `logbook.frame`, the bridges; T37 to T
   Everything else stays `info`.
 - **The command line's outcomes are records as well as printed:** a request asked (its ids and kinds), no fetcher
   answering (warn), a request cancelled, the settings' failure and a name that cannot be one (error). Each is printed
-  once for the person and kept unechoed, so a person's console never shows it twice.
+  once for the person and kept unechoed, so a person's console never shows it twice (in a windowless process it was
+  kept twice: 1.19.1). The command's other log lines reached a person's console only (1.19.1 prints them again
+  wherever stdout goes).
 - **The auditors' run line** carries its numbers as fields (`sweep_series`, `sweep_holes`, `cache_pulls`,
-  `cache_mismatch`, ...) and is `warn` when a pull audited did not match its copy.
+  `cache_mismatch`, ...) and is `warn` when a pull audited from the cache did not match its copy.
 - **A systemd unit that could not be enabled and started** is said as an `error` and its code returned; until now
   the same words as a success followed systemctl's refusal.
 - `page_url` names "its log" for a free port, not `logs/liminal.log`, which no process writes since liminal-libs
@@ -43,7 +86,8 @@ header; a failure before the settings an `error` record; the command line's outc
 person's console; the Fetcher, the Service and the FetcherLink Terminals, the app's own source; every leveled line at
 its level, the tracebacks kept; the auditors' figures and their `warn`; the unit's refusal; and, end to end, the
 auditors' command's records in its process file. No process starts and no port opens; each Terminal writes the test's
-own folder. Every new test fails with its change undone (13 undo checks, logs/2026-12-05/t41/undo.log).
+own folder. Every new test fails with its change undone (13 undo checks, logs/2026-12-05/t41/undo.log); six lines of
+the change no test held (the review's m3) have tests in 1.19.1.
 
 ## 1.18.3 (2026-12-04)
 

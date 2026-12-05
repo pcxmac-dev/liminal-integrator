@@ -338,10 +338,15 @@ class LogonTask:
         runs = "`liminal-integrator " + " ".join(command(self.daemon, self.name, self.db_path, self.port, self.plugins)[3:]) + "`"
         code = _call(task_args("install", self.daemon, self.name, self.db_path, self.port, self.plugins))
         if code == 0:
-            _call(task_args("start", name=self.name))
-            log(f"service: the task {task} runs {runs} at your logon, as you (your user environment variables, "
-                f"the keys among them, are its); started now: {_does(self.daemon, self.port)}. `service remove"
-                f"{' --name ' + self.name if self.name else ''}` takes it away.")
+            started = _call(task_args("start", name=self.name))
+            runs_as = (f"service: the task {task} runs {runs} at your logon, as you (your user environment variables, "
+                       "the keys among them, are its)")
+            remove = f"`service remove{' --name ' + self.name if self.name else ''}` takes it away."
+            if started:  # (1.19.1, the T41 review's m8: a start refused said as one, never as "started now")
+                log.warn(f"{runs_as}; registered, but it could not be started now (code {started}): it starts at "
+                         f"your next logon. {remove}", code=started)
+            else:
+                log(f"{runs_as}; started now: {_does(self.daemon, self.port)}. {remove}")
         else:
             log.error(f"service: the task {task} could not be registered (the Task Scheduler's answer is above)",
                       code=code)
@@ -491,6 +496,10 @@ class Service(lib.Terminal):
                 except Exception as e:  # noqa: BLE001 - whatever it was, there is no page: the service ends with it
                     failed.append(e)
                     log.exception(f"service: the page could not be served ({type(e).__name__}: {e}); the service ends")
+                    try:  # (1.19.1, the T41 review's m5: recorded here, with its traceback; the command line prints
+                        e.liminal_recorded = True  # it and keeps no second record)
+                    except AttributeError:
+                        pass
                     stop.set()
 
             frame = IntegratorApp(log=log, db_path=settings.db_path)  # its databases: the view's

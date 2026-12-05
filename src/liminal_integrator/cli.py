@@ -13,7 +13,7 @@ import os
 from pathlib import Path
 
 from . import fetcher, lib, service
-from .terminal import Command
+from .terminal import Command, shown
 
 
 def cmd_fetcher(args, settings) -> int:
@@ -227,6 +227,13 @@ def main(argv: list[str] | None = None) -> int:
     # 1.19.0 (D23, T41): the command line is the process's first frame: its Terminal started now, before the settings
     # are read, so whatever fails from here on is a record of its source too (terminal.Command)
     cmd = Command.of(args)
+    # 1.19.1 (D23 §3.7, the T41 review's n4): each command line starts a trace, its records in it (the threads it
+    # starts begin their own)
+    with cmd.log.span(f"{cmd.command} {cmd.action}".strip()):
+        return _run(cmd, args)
+
+
+def _run(cmd: Command, args) -> int:
     try:
         apply_instance(args)
     except ValueError as e:
@@ -240,5 +247,8 @@ def main(argv: list[str] | None = None) -> int:
         lib.auditing.set_policy(lib.auditing.policy_of(settings))  # the auditors' policy: its plugin's, else the defaults
         return args.func(args, settings)
     except (lib.Behind, lib.LinkError) as e:  # a database on another system's drive that this software is ahead of
-        cmd.said("error", str(e), err=True)  # (said, not altered), or one whose own system cannot be reached to open it
+        if getattr(e, "liminal_recorded", False):  # (1.19.1, m5: recorded where it failed, with its traceback: the
+            shown(str(e), err=True)                # service's page) printed for the person only
+        else:
+            cmd.said("error", str(e), err=True)  # (said, not altered), or one whose own system cannot be reached
         return 2

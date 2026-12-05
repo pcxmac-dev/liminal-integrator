@@ -3,12 +3,14 @@ command lines as Terminals. Each way in (serve, host, the fetcher's other action
 Terminal of its own source and kind, started before its settings are read; the Fetcher, the Service and the
 FetcherLink inherit the base; their failure lines have their levels; the records reach the process file. No process
 starts and no port opens here: the hosts, the feeds' runs, the children and the page are stand-ins, and each Terminal
-writes the test's own folder. Every test here fails with its change undone (CHANGELOG 1.19.0)."""
+writes the test's own folder. Every test here fails with its change undone (CHANGELOG 1.19.0); 1.19.1 adds the T41
+review's (M1, m1-m9, n1, n2, n4, n7), and the lines it found no test held (m3)."""
 from __future__ import annotations
 
 import io
 import json
 import sqlite3
+import sys
 import threading
 import time
 from argparse import Namespace
@@ -313,7 +315,8 @@ def test_a_requests_outcome_has_its_level(settings, monkeypatch, runs):
         monkeypatch.setattr(fetcher.Assessor, "assess", broken)
         store.request_put("MSFT", by="page", now=NOW)
         f.tick(store, NOW + timedelta(seconds=6))
-        assert said.level("fetcher: MSFT: could not be assessed") == ["warn"]
+        level, _, _, exc = said.of("fetcher: MSFT: could not be assessed")  # (1.19.1, m9: error, its traceback)
+        assert level == "error" and "the profiles could not be read" in exc
     finally:
         store.close()
 
@@ -324,8 +327,12 @@ def test_a_request_taken_back_is_warn_when_it_waits_and_error_when_it_failed(set
         a = store.request_put("AAA", by="page", now=NOW)
         b = store.request_put("BBB", by="page", now=NOW)
         assert f._taken_failed(store, a, sqlite3.OperationalError("database is locked"), NOW) is True
-        assert f._taken_failed(store, b, RuntimeError("the claims could not be read"), NOW) is False
+        try:  # (called in the `except`, as take_requests does: 1.19.1, m9, its traceback kept)
+            raise RuntimeError("the claims could not be read")
+        except RuntimeError as e:
+            assert f._taken_failed(store, b, e, NOW) is False
     assert said.level("fetcher: AAA: waiting") == ["warn"] and said.level("fetcher: BBB: failed") == ["error"]
+    assert said.of("fetcher: AAA: waiting")[3] is None and "the claims could not be read" in said.of("BBB: failed")[3]
 
 
 def test_a_ticks_failure_and_the_plugins_failure_are_errors_with_their_tracebacks(settings, monkeypatch):
@@ -422,7 +429,14 @@ def test_the_services_failures_have_their_levels(settings, monkeypatch, tmp_path
     monkeypatch.setattr(service.sys, "platform", "darwin")
     assert service.install(settings, said) == 2 and said.level("only Windows") == ["warn"]
     monkeypatch.setenv("LIMINAL_FETCHER_PORT", "off")
-    assert service.run(settings, said, threading.Event()) == 2 and said.level("nothing to run") == ["warn"]
+    monkeypatch.setattr(service, "stop_event", lambda: NeverSet())  # (its watcher started on any system)
+    nothing = threading.Event()
+    before = {t for t in threading.enumerate() if t.name == "service-stop-event"}
+    assert service.run(settings, said, nothing) == 2 and said.level("nothing to run") == ["warn"]
+    nothing.set()  # (1.19.1, the T41 review's n7: its stop-event watcher ends with the test, not with the session)
+    for t in {t for t in threading.enumerate() if t.name == "service-stop-event"} - before:
+        t.join(2.0)
+        assert not t.is_alive()
     monkeypatch.setenv("LIMINAL_FETCHER_PORT", "8791")
     monkeypatch.setattr(service, "CHECK_SECONDS", 0.01)
     monkeypatch.setattr(service, "RESTART_SECONDS", 0.01)
@@ -455,6 +469,14 @@ def test_a_change_not_asked_of_a_platform_that_is_down_is_a_warning(settings, mo
     with pytest.raises(lib.Refused):
         app.instance_change({"plugin": "sqlite", "action": "new", "name": "x"})
     assert said.level("sqlite new not asked") == ["warn"]
+
+
+class NeverSet:
+    def is_set(self):
+        return False
+
+    def close(self):
+        pass
 
 
 # -- the auditors ------------------------------------------------------------------------------------------------------
@@ -519,3 +541,269 @@ def test_the_auditors_command_writes_its_records_to_its_process_file(folder, set
     assert line["fields"]["command"] == "audit sweep" and line["fields"]["sweep_series"] == 1
     timed = next(r for r in recs(folder) if r["msg"].startswith("auditors: sweep: ") and "ms" in r.get("fields", {}))
     assert timed["fields"]["label"] == "auditors: sweep"
+
+
+# -- 1.19.1: the T41 review's fixes (Desktop/planning/logs/2026-12-05/t41/review.md) ----------------------------------
+@pytest.fixture
+def windowless(monkeypatch):
+    """The bridges as a windowless process gets them (pythonw; a child given DEVNULL, as the fetcher starts the
+    auditors): stdout and stderr taken over by the library's line writers, whatever pytest's capture is."""
+    from liminal_libs.logbook import bridges
+
+    real = bridges.install
+    monkeypatch.setattr(bridges, "install", lambda st, capture=None: real(st, capture=lambda s: True))
+
+
+class Held:
+    host_pid = 4242
+
+    def ask(self, **what):
+        return {"ok": True}
+
+    def detach(self):
+        pass
+
+
+def test_a_commands_lines_reach_a_stdout_that_is_not_a_console(folder, settings, monkeypatch, capsys):
+    """M1 (Q1 (a)): what `service install` and `request --wait` say through their log reaches a stdout that is a pipe,
+    a file or a script's capture (pytest's here), as 1.18.3 printed it; on a person's console it is shown once (printed,
+    never echoed again). Undone (the command's emitter with no copy of its own), the piped stdout showed neither."""
+    console = io.StringIO()  # (a person's console, as the log thread echoes to it)
+    monkeypatch.setattr(lib.logbook, "_console", lambda: console)
+    monkeypatch.setattr(service.sys, "platform", "win32")
+    monkeypatch.setattr(service, "_call", lambda args: 0)
+    assert cli.cmd_service(Namespace(action="install", daemon=False), settings) == 0
+    lib.logbook.terminal_end(2.0)
+    out = capsys.readouterr().out
+    assert out.count("runs `liminal-integrator") == 1 and "[pid " in out and "app-integrator]" in out
+    assert "runs `liminal-integrator" not in console.getvalue()
+    (rec,) = [r for r in recs(folder) if "runs `liminal-integrator" in r["msg"]]
+    assert rec["fields"]["command"] == "service install"
+    monkeypatch.setattr(lib.config, "load_settings", lambda *a, **kw: settings)
+    monkeypatch.setattr(lib, "attach_fetcher", lambda db_path, log=print: Held())
+    monkeypatch.setattr(lib, "wait_for_requests", lambda db, ids, held, log: log("request #1 done, the probe's"))
+    assert cli.main(["request", "aapl", "--wait"]) == 0
+    assert capsys.readouterr().out.count("request #1 done, the probe's") == 1
+
+
+def test_the_app_and_the_host_keep_the_console_only_echo(folder, settings, capsys):
+    """M1: serve, service run and host (kinds app and host) print nothing of their log on a stdout that is not a
+    console (D23's echo, a person's console only). Undone (the copy given to every kind), they printed it."""
+    for command, action in (("fetcher", "serve"), ("service", "run"), ("fetcher", "host")):
+        lib.logbook.terminal_end(2.0)
+        terminal.Command(command, action).log("a line of the app's, the probe's")
+    lib.logbook.terminal_end(2.0)
+    assert "a line of the app's, the probe's" not in capsys.readouterr().out
+    assert len([r for r in recs(folder) if r["msg"] == "a line of the app's, the probe's"]) == 3
+
+
+def test_a_print_off_a_console_is_masked(folder, capsys):
+    """n2: what a command line prints on a stdout or stderr that is not a person's console is masked as its record is
+    (logs.Logger.write's L1 rule). Undone, `said` printed the secret as it was."""
+    secret = "t41fix-" + "5e" * 12
+    assert lib.logbook.register_secret(secret)
+    cmd = terminal.Command("fetcher", "pass")
+    cmd.said("warn", f"the key {secret} was refused")
+    cmd.said("error", f"the key {secret} was refused again", err=True)
+    cmd.log(f"the key {secret} in a log line")
+    got = capsys.readouterr()
+    assert secret not in got.out and secret not in got.err
+    assert "was refused" in got.out and "in a log line" in got.out and "refused again" in got.err
+
+
+def test_said_and_the_auditors_line_are_one_record_each_in_a_windowless_process(folder, windowless, settings,
+                                                                                  policy_apart):
+    """m1: in a windowless process (the library's capture on stdout and stderr) a line said is one record, and the
+    auditors' run (what the fetcher starts with DEVNULL) is one record of its line. Undone (printed outside the
+    library's echoing()), each print was a second record (four for two `said`, two for the run)."""
+    cmd = terminal.Command("fetcher", "request")
+    cmd.said("warn", "no fetcher answered, the probe's")
+    cmd.said("error", "the helper did not answer, the probe's", err=True)
+    _with_a_hole(settings)
+    assert cli.cmd_audit(Namespace(action="sweep", symbols=[], limit=20), settings) == 0
+    lib.logbook.terminal_end(2.0)
+    got = [(r["level"], r["msg"]) for r in recs(folder) if "the probe's" in r["msg"]]
+    assert sorted(got) == [("error", "the helper did not answer, the probe's"),
+                           ("warn", "no fetcher answered, the probe's")]
+    assert len([r for r in recs(folder) if "sweep: 1 series" in r["msg"]]) == 1
+
+
+def test_said_and_kept_name_their_callers_line(folder, settings, monkeypatch, capsys):
+    """m4: a record said or kept names the line that said it (cli.py's, the test's), never terminal.py's. Undone (the
+    emitter's frame), every one named a line inside terminal.py."""
+    monkeypatch.setattr(lib.config, "load_settings", lambda *a, **kw: settings)
+    assert cli.main(["pass"]) == 1
+    cmd = terminal.Command("fetcher", "status")
+    cmd.kept("warn", "kept, the probe's"); here = f"test_terminals.py:{sys._getframe().f_lineno}"  # noqa: E702
+    lib.logbook.terminal_end(2.0)
+    got = {r["msg"]: r for r in recs(folder)}
+    (nobody,) = [r for m, r in got.items() if m.startswith("no fetcher answered (and none")]
+    assert nobody["src"].startswith("cli.py:") and got["kept, the probe's"]["src"] == here
+
+
+def test_a_page_that_cannot_be_served_is_one_error_record(folder, settings, monkeypatch, capsys):
+    """m5: the page's failure is recorded where it failed, with its traceback; the command line prints it and keeps
+    no second record. Undone, `main` kept it again (two error records). A settings failure is still kept (no one
+    else recorded it: test_a_failure_before_the_settings_is_a_record_of_the_command)."""
+    monkeypatch.setattr(lib.config, "load_settings", lambda *a, **kw: settings)
+    monkeypatch.setenv("LIMINAL_FETCHER_PORT", "8791")  # (the page is a stand-in: nothing is served or bound)
+    monkeypatch.setattr(service, "CHECK_SECONDS", 0.01)
+
+    def refused(settings, port, **kw):
+        raise lib.LinkError("the helper did not answer, the probe's")
+    monkeypatch.setattr(lib, "page", lambda: refused)
+    assert cli.main(["serve", "--no-browser"]) == 2
+    assert capsys.readouterr().err.count("the helper did not answer, the probe's") == 1
+    lib.logbook.terminal_end(2.0)
+    errors = [r for r in recs(folder) if r["level"] == "error" and "the probe's" in r["msg"]]
+    assert len(errors) == 1 and "the helper did not answer" in errors[0]["exc"]
+
+
+def _fails(f, words: str, where: int = 0) -> None:
+    """A tick's failure raised at one of two lines (`where`), handed to the fetcher as its loop does."""
+    try:
+        if where:
+            raise ValueError(words)
+        raise ValueError(words)
+    except ValueError as e:
+        f.tick_failed(e)
+
+
+def test_a_tick_that_keeps_failing_writes_its_traceback_once(settings, monkeypatch):
+    """m6 (Q2 (a)): the first failure of a kind (its type, the line that raised it) is error with its traceback; its
+    repeats are counted and said as one error record every FOLD_SECONDS, and at the loop's end. Undone, every
+    failing tick wrote its whole traceback (every 2 s: about 80 MB a day)."""
+    f, said = _fetcher(settings, monkeypatch)
+    said.got.clear()
+    clock = lib.lifecycle.FakeClock()
+    f.clock = clock
+    for n in range(5):
+        _fails(f, f"database is locked ({n})")
+    f.say_repeats()
+    tracebacks = [g for g in said.got if g[3]]
+    assert len(tracebacks) == 1 and "database is locked (0)" in tracebacks[0][1] and len(said.got) == 1
+    clock.sleep(fetcher.FOLD_SECONDS)
+    f.say_repeats()
+    level, text, fields, exc = said.got[-1]
+    assert (level, fields, exc) == ("error", {"repeats": 4}, None) and "database is locked (4)" in text
+    _fails(f, "another line", where=1)  # another kind: its own traceback
+    _fails(f, "database is locked (5)")
+    f.say_repeats()
+    assert len([g for g in said.got if g[3]]) == 2 and len(said.got) == 3
+    f.say_repeats(every=True)
+    assert said.got[-1][2] == {"repeats": 1}
+    said.got.clear()
+    monkeypatch.setattr(fetcher, "TICK_SECONDS", 0.001)
+    monkeypatch.setattr(lib, "close_instances", lambda: None)
+    f.settings = replace(f.settings, read_only=True)  # (nothing claimed or reset on the test's database)
+    ticks = [0]
+
+    def tick(store, now):
+        ticks[0] += 1
+        if ticks[0] >= 20:
+            f.stop.set()
+        raise sqlite3.OperationalError("database is locked")
+    f.tick = tick
+    f._run()
+    failed = [g for g in said.got if "database is locked" in g[1]]
+    assert [bool(g[3]) for g in failed] == [True, False] and failed[-1][2] == {"repeats": 19}
+
+
+def test_mismatches_of_any_part_make_the_auditors_line_a_warning(settings, policy_apart, monkeypatch):
+    """m7: the run's line is warn when any part counts mismatches (the cache's today; a sweep's once liminal-libs'
+    Sweep.run counts them). Undone (the cache's only), a sweep's mismatch left it info."""
+    class Sweep:
+        def __init__(self, store, **kw):
+            pass
+
+        def run(self, only=None, stop=None):
+            return {"series": 1, "days": 5, "pulls": 2, "holes": 0, "absent": 0, "closed": 0, "complete": True,
+                    "mismatch": 1}
+    monkeypatch.setattr(lib.auditing, "Sweep", Sweep)
+    said = Said(terminal.SOURCE, "command")
+    auditors.run(settings, said, sweep=True)
+    level, _, fields, _ = said.of("auditors: sweep: 1 series")
+    assert level == "warn" and fields["sweep_mismatch"] == 1
+
+
+def test_a_logon_task_whose_start_failed_is_a_warning(settings, monkeypatch):
+    """m8: registered, but its start refused: warn, said as not started now. Undone, info, "started now"."""
+    said = Said(terminal.SOURCE, "command")
+    monkeypatch.setattr(service, "_call", lambda args: 1 if "Start-ScheduledTask" in args[-1] else 0)
+    assert service.LogonTask().install(said) == 0
+    (level, text, fields, _), = [g for g in said.got if "runs `liminal-integrator" in g[1]]
+    assert level == "warn" and "could not be started now (code 1)" in text and "started now:" not in text
+    assert fields == {"code": 1}
+
+
+def test_the_integrators_name_is_inherited_and_checked(monkeypatch):
+    """n1: a named fetcher's children (its auditors) inherit LIMINAL_INTEGRATOR_NAME and name it; a name that cannot
+    be one is named nowhere. Undone (`--name` only, unchecked), the auditors named none and "no good" was kept."""
+    monkeypatch.setenv(fetcher.NAME_VAR, "paper")
+    assert terminal.identity("audit", "run").fields == {"command": "audit run", "integrator": "paper"}
+    assert terminal.identity("fetcher", "serve", "no good").fields == {}
+    monkeypatch.delenv(fetcher.NAME_VAR)
+    assert terminal.identity("audit", "run").fields == {"command": "audit run"}
+
+
+def test_a_command_line_is_a_trace(folder, settings, monkeypatch, capsys):
+    """n4 (Q3 (a), D23 §3.7): each command line starts a trace; its records carry it, the next command line's another.
+    Undone, they carried none."""
+    monkeypatch.setattr(lib.config, "load_settings", lambda *a, **kw: settings)
+    assert cli.main(["request", "aapl"]) == 1
+    assert cli.main(["cancel", "--id", "1"]) == 0
+    lib.logbook.terminal_end(2.0)
+    got = {r["msg"]: r.get("trace") for r in recs(folder)}
+    asked, nobody = got["fetcher request: #1 AAPL"], got["no fetcher answered: the requests wait on its stack for the "
+                                                          "next one"]
+    assert asked and len(asked["id"]) == 32 and nobody["id"] == asked["id"]
+    assert got["#1: cancelled"]["id"] != asked["id"]
+
+
+class SetEvent:
+    def is_set(self):
+        return True
+
+    def close(self):
+        pass
+
+
+def test_the_services_helpers_write_through_their_emitters(folder, settings, monkeypatch, tmp_path):
+    """The review's m3: the lines no other test held. The stop event's line is a record and reaches a given list
+    (Ua); page_url names no old file (Ub); the task's and the unit's failures given a plain callable are said, not an
+    AttributeError (Uc, Ud); a FetcherLink's log is an emitter (Ue)."""
+    terminal.Command("service", "install")  # (the process's Terminal: the records have a file)
+    lines: list[str] = []
+    service.watch_stop_event(SetEvent(), threading.Event(), lines.append, every=0.001)
+    assert lines and lines[0].startswith("service: asked to stop")
+    assert "logs/liminal.log" not in service.page_url(0) and "its log says which" in service.page_url(0)
+    monkeypatch.setattr(service, "_call", lambda args: 1)
+    assert service.LogonTask().install(lines.append) == 1 and "could not be registered" in lines[-1]
+    monkeypatch.setattr(service, "unit_path", lambda name="": tmp_path / "user" / "liminal-integrator.service")
+    assert service.UserUnit(settings.db_path).install(lines.append) == 1 and "could not be enabled" in lines[-1]
+    assert isinstance(service.FetcherLink(settings.db_path, lines.append).log, lib.logbook.Emitter)
+    lib.logbook.terminal_end(2.0)
+    got = [(r["level"], r["msg"]) for r in recs(folder)]
+    assert ("info", lines[0]) in got and [g for g in got if g[0] == "error" and "could not be registered" in g[1]]
+
+
+def test_said_after_the_terminal_ended_prints_once(folder, capsys):
+    """Uf: with no Terminal running, a line said is printed once (its record has nowhere to go and prints nothing).
+    Undone (kept through the emitter's call, which prints when no Terminal runs), it was printed twice."""
+    cmd = terminal.Command("fetcher", "cancel")
+    lib.logbook.terminal_end(2.0)
+    cmd.said("info", "#7: not open, the probe's")
+    assert capsys.readouterr().out.count("#7: not open, the probe's") == 1
+
+
+def test_the_tests_keep_sigint(monkeypatch):
+    """n7: the conftest gives back SIGINT too (a service's run in the test's main thread sets its handler): Ctrl+C on
+    the run stops pytest. Undone (SIGTERM and SIGBREAK only), the service's handler stayed."""
+    import signal
+
+    from conftest import kept_signals
+
+    was = signal.getsignal(signal.SIGINT)
+    with kept_signals():
+        signal.signal(signal.SIGINT, lambda signum, frame: None)
+    assert signal.getsignal(signal.SIGINT) is was

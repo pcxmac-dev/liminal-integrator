@@ -157,8 +157,9 @@ def _work(settings, db: Path, policy, log, sweep: bool, symbols, stop=None) -> d
         else:
             for r in asks:
                 store.request_update(r["id"], state="done", detail=words)
-    # 1.19.0 (T41): a run's line with its numbers as fields; warn when a pull audited did not match its copy
-    found = (out.get("cache") or {}).get("mismatch", 0)
+    # 1.19.0 (T41): a run's line with its numbers as fields; warn when a pull audited from the cache did not match
+    # its copy (1.19.1, the T41 review's m7: a sweep's or the symbols' too, once liminal-libs' Sweep.run counts them)
+    found = sum(int((out.get(part) or {}).get("mismatch", 0) or 0) for part in ("symbols", "sweep", "cache"))
     log.log("warn" if found else "info", f"auditors: {words}", **figures(out))
     return out
 
@@ -227,5 +228,7 @@ def command(args, settings) -> int:
     stop = listen_for_stop()  # its starter's TERM (1.14.0): its stop event on Windows, SIGTERM elsewhere
     with lib.timed(log, f"auditors: {args.action}"):  # the run's time (liminal-libs 1.115.0)
         out = run(settings, log, sweep=args.action == "sweep", symbols=args.symbols, stop=stop.is_set)
-    print(said(out) if "note" not in out else out["note"])
+    # (1.19.1, the T41 review's m1: the run's line is a record already; this is its copy for the person, never a
+    # second record in the windowless process the fetcher starts)
+    terminal.shown(said(out) if "note" not in out else out["note"])
     return 0

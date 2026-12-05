@@ -14,6 +14,9 @@ from liminal_libs.host import FETCHER, Host, attach_fetcher, feed_run, history_r
 from liminal_libs.host import wait_for_fetcher, wait_for_requests  # noqa: F401
 from liminal_libs.logs import Logger, log_to  # noqa: F401
 from liminal_libs import logbook  # noqa: F401 - D23's log: identities, emitters, the process's Terminal (1.19.0, T41)
+from liminal_libs.logbook import records as log_records, redact as log_redact  # noqa: F401 - a print's copy (1.19.1)
+from liminal_libs.logbook.emitter import echoing as log_echoing  # noqa: F401 - a console copy, never a record
+from liminal_libs.logs import line as log_line  # noqa: F401 - logs.line's form of a console copy (1.19.1)
 from liminal_libs.terminal import Terminal  # noqa: F401 - the base every process and command line inherits (T41)
 try:
     from liminal_libs.logs import install as install_logs, timed  # noqa: F401 - 1.115.0
