@@ -659,6 +659,31 @@ def test_a_page_that_cannot_be_served_is_one_error_record(folder, settings, monk
     assert len(errors) == 1 and "the helper did not answer" in errors[0]["exc"]
 
 
+def test_a_page_whose_port_is_taken_is_one_error_record(folder, settings, monkeypatch, capsys):
+    """1.19.2 (the T41 verify's not-blocking 1): m5 for any failure of the page, not only LinkError and Behind: a port
+    that is taken (an OSError) is recorded where it failed, with its traceback; the command line prints it and returns
+    2. Undone (`_run` caught LinkError and Behind only), the OSError went up to the library's excepthook, a second
+    error record. A failure no one recorded still goes up."""
+    monkeypatch.setattr(lib.config, "load_settings", lambda *a, **kw: settings)
+    monkeypatch.setenv("LIMINAL_FETCHER_PORT", "8791")  # (the page is a stand-in: nothing is served or bound)
+    monkeypatch.setattr(service, "CHECK_SECONDS", 0.01)
+
+    def taken(settings, port, **kw):
+        raise OSError(98, "address already in use, the probe's")
+    monkeypatch.setattr(lib, "page", lambda: taken)
+    assert cli.main(["serve", "--no-browser"]) == 2
+    assert capsys.readouterr().err.count("OSError: [Errno 98] address already in use, the probe's") == 1
+    lib.logbook.terminal_end(2.0)
+    errors = [r for r in recs(folder) if r["level"] == "error" and "the probe's" in r["msg"]]
+    assert len(errors) == 1 and "address already in use" in errors[0]["exc"]
+
+    def unrecorded(*a, **kw):
+        raise RuntimeError("no one recorded this, the probe's")
+    monkeypatch.setattr(lib.config, "load_settings", unrecorded)
+    with pytest.raises(RuntimeError, match="no one recorded this"):
+        cli.main(["status"])
+
+
 def _fails(f, words: str, where: int = 0) -> None:
     """A tick's failure raised at one of two lines (`where`), handed to the fetcher as its loop does."""
     try:
@@ -707,6 +732,36 @@ def test_a_tick_that_keeps_failing_writes_its_traceback_once(settings, monkeypat
     f._run()
     failed = [g for g in said.got if "database is locked" in g[1]]
     assert [bool(g[3]) for g in failed] == [True, False] and failed[-1][2] == {"repeats": 19}
+
+
+def test_the_failures_remembered_are_bounded_and_the_oldest_said_and_forgotten(settings, monkeypatch):
+    """1.19.2 (the T41 verify's not-blocking 3): m6's bound. At most FOLD_KINDS (64) kinds of failure are remembered;
+    the 65th forgets the oldest, its repeats said first, so the oldest coming back writes its traceback again.
+    Undone (no bound), the 65 kinds were all kept, the oldest's repeats never said and its return a silent repeat."""
+    f, said = _fetcher(settings, monkeypatch)
+    said.got.clear()
+    f.clock = lib.lifecycle.FakeClock()
+    kinds = [type(f"Kind{n}", (ValueError,), {}) for n in range(fetcher.FOLD_KINDS + 1)]  # 65 types: 65 kinds
+
+    def fails(kind, words):
+        try:
+            raise kind(words)
+        except ValueError as e:
+            f.tick_failed(e)
+    for n, kind in enumerate(kinds[:-1]):
+        fails(kind, f"kind {n}")
+    fails(kinds[0], "kind 0 again")  # one repeat of the oldest, counted
+    assert len(f._failing) == fetcher.FOLD_KINDS and len([g for g in said.got if g[3]]) == fetcher.FOLD_KINDS
+    said.got.clear()
+    fails(kinds[-1], "kind 64")  # the 65th: the oldest said (its one repeat) and forgotten, the new one's traceback
+    assert len(f._failing) == fetcher.FOLD_KINDS
+    (said_level, said_text, said_fields, said_exc), (level, text, _, exc) = said.got
+    assert (said_level, said_fields, said_exc) == ("error", {"repeats": 1}, None) and "kind 0 again" in said_text
+    assert level == "error" and "kind 64" in text and exc
+    said.got.clear()
+    fails(kinds[0], "kind 0 back")  # forgotten: its traceback again (and now kind 1, the oldest, is forgotten)
+    assert len(said.got) == 1 and said.got[0][3] and "kind 0 back" in said.got[0][1]
+    assert len(f._failing) == fetcher.FOLD_KINDS
 
 
 def test_mismatches_of_any_part_make_the_auditors_line_a_warning(settings, policy_apart, monkeypatch):

@@ -1,5 +1,24 @@
 # Changelog
 
+## 1.19.2 (2026-12-07)
+
+O17's follow-ups of the T41 verify (Desktop/planning/logs/2026-12-05/t41/verify.md, not blocking 1 to 3).
+
+- **A page that cannot be served is one error record whatever failed** (not-blocking 1): `cli._run` now prints any
+  failure marked `liminal_recorded` (the service's page marks what it recorded with its traceback: a port that is
+  taken, any OSError) and returns 2, as it did for LinkError and Behind only. Until now such a failure went up to the
+  library's excepthook, a second error record with its traceback, though 1.19.1's line said one. A failure no one
+  recorded still goes up.
+- **n4's words** (not-blocking 2): 1.19.1's line and cli.py's comment said the threads a command line starts "begin
+  their own" trace. They carry none: a thread begins with an empty context, and nothing starts a trace per page
+  request yet. The comment now says so, and that `host`, `serve` and `service run` stay inside the span, so their
+  main thread's records carry one trace id for the process's whole life.
+- **m6's bound has a test** (not-blocking 3): with 65 kinds of failure (`FOLD_KINDS` is 64) the oldest is said (its
+  repeats) and forgotten, and when it comes back its traceback is written again. No code changed there.
+
+Tests: two new in tests/test_terminals.py; each fails with its change undone
+(logs/2026-12-07/O17-followups/integrator/).
+
 ## 1.19.1 (2026-12-05)
 
 The T41 review's fixes (Desktop/planning/logs/2026-12-05/t41/review.md: no blocker, one major, nine minors, seven
@@ -30,7 +49,8 @@ nits), its three questions taken as recommended: Q1 (a), Q2 (a), Q3 (a).
 - **The integrator's name in the records** (n1) is `--name`, else LIMINAL_INTEGRATOR_NAME (a named fetcher's
   auditors inherit it), and only a name that can be one (a refused name is named nowhere).
 - **Each command line is a trace** (n4, Q3 (a), D23 §3.7): its records carry one trace id, the next command line's
-  another. The threads it starts (serve's page) begin their own.
+  another. The threads it starts (serve's page) carry no trace (corrected in 1.19.2: this line said they "begin
+  their own"; a thread begins with an empty context, and nothing starts a trace per page request yet).
 - `docs/CLASSES.md`'s `Command` lists `of`, `at`, `identity`, `legacy` and `log` (n5).
 
 Tests: 14 new in tests/test_terminals.py, three updated there (m9's levels and tracebacks; the "nothing to run"

@@ -227,8 +227,11 @@ def main(argv: list[str] | None = None) -> int:
     # 1.19.0 (D23, T41): the command line is the process's first frame: its Terminal started now, before the settings
     # are read, so whatever fails from here on is a record of its source too (terminal.Command)
     cmd = Command.of(args)
-    # 1.19.1 (D23 §3.7, the T41 review's n4): each command line starts a trace, its records in it (the threads it
-    # starts begin their own)
+    # 1.19.1 (D23 §3.7, the T41 review's n4): each command line starts a trace, its main thread's records in it. The
+    # threads it starts (serve's page, the fetcher's loop under `host`) carry no trace: a thread begins with an empty
+    # context, and nothing starts a trace per page request yet (1.19.2, the T41 verify's wording fixed). `host`,
+    # `serve` and `service run` stay inside this span, so their main thread's records carry one trace id for the
+    # process's whole life.
     with cmd.log.span(f"{cmd.command} {cmd.action}".strip()):
         return _run(cmd, args)
 
@@ -251,4 +254,9 @@ def _run(cmd: Command, args) -> int:
             shown(str(e), err=True)                # service's page) printed for the person only
         else:
             cmd.said("error", str(e), err=True)  # (said, not altered), or one whose own system cannot be reached
+        return 2
+    except Exception as e:  # noqa: BLE001 - 1.19.2 (the T41 verify's not-blocking 1): any other failure already
+        if not getattr(e, "liminal_recorded", False):  # recorded where it failed (the service's page: a port that is
+            raise  # taken, any OSError) is printed only, one record as m5 meant; an unmarked one goes up to the
+        shown(f"{type(e).__name__}: {e}", err=True)  # library's excepthook, its traceback kept there
         return 2
