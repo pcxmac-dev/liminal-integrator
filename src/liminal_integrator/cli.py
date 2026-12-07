@@ -228,10 +228,14 @@ def main(argv: list[str] | None = None) -> int:
     # are read, so whatever fails from here on is a record of its source too (terminal.Command)
     cmd = Command.of(args)
     # 1.19.1 (D23 §3.7, the T41 review's n4): each command line starts a trace, its main thread's records in it. The
-    # threads it starts (serve's page, the fetcher's loop under `host`) carry no trace: a thread begins with an empty
-    # context, and nothing starts a trace per page request yet (1.19.2, the T41 verify's wording fixed). `host`,
-    # `serve` and `service run` stay inside this span, so their main thread's records carry one trace id for the
-    # process's whole life.
+    # threads it starts (serve's page and its request threads; under `host` the host's accept, watch and client threads
+    # and the fetcher's plugin workers) carry no trace: a thread begins with an empty context unless it copies its
+    # starter's (Python 3.14 and later with sys.flags.thread_inherit_context set: free-threaded builds' default,
+    # `-X thread_inherit_context=1`, PYTHON_THREAD_INHERIT_CONTEXT=1; there they carry this trace), and nothing starts a
+    # trace per page request yet (1.19.2 and 1.19.3, the T41 verify's wording and its review's fixed). `host`, `serve`
+    # and `service run` stay inside this span, so their main thread's records carry one trace id for the process's
+    # whole life: the fetcher's loop under `host` (lib.Host.serve runs its work on the caller's thread) and the
+    # daemon's loop are among those records.
     with cmd.log.span(f"{cmd.command} {cmd.action}".strip()):
         return _run(cmd, args)
 

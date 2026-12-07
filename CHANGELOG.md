@@ -1,16 +1,46 @@
 # Changelog
 
+## 1.19.3 (2026-12-07)
+
+The O17 review's fixes for 1.19.2 (Desktop/planning/logs/2026-12-07/O17-followups/integrator/review.md: no blocker,
+no major, two minors, four nits). Words and one test; no behaviour changed.
+
+- **cli.py's comment on traces names the right threads** (m1): the fetcher's loop under `host` runs on the main
+  thread (liminal-libs' `Host.serve` runs its work on the caller's thread), inside the command line's span, so its
+  records carry the trace, as the daemon's loop's do. The threads with no trace are serve's page and its request
+  threads, and under `host` the host's accept, watch and client threads and the fetcher's plugin workers.
+- **1.19.2's "one error record" is scoped to the integrator's own command line** (m2): `liminal-integrator serve`,
+  `service run` and `python -m liminal_integrator service run` (the installed task or unit, the platform's boot
+  service). Charts' pass-through (`liminal-charts fetcher serve`, `liminal-charts service run`) calls `cmd_fetcher`
+  and `cmd_service` itself, not `_run`, so there a taken port is still two error records, as in 1.19.1: a follow-up
+  of liminal-charts (its `main` given the same clause) or of liminal-libs (its excepthook keeps no record of an
+  exception marked `liminal_recorded`).
+- **"A thread begins with an empty context" is qualified** (n1): on Python 3.14 and later a thread copies its
+  starter's context when `sys.flags.thread_inherit_context` is set (free-threaded builds' default,
+  `-X thread_inherit_context=1`, PYTHON_THREAD_INHERIT_CONTEXT=1), and serve's page then carries the command line's
+  trace. The CHANGELOG lines and cli.py's comment say so.
+- **The m5 test counts the records the interpreter would keep** (n2): undone, the failure goes up out of `cli.main`,
+  and the test hands it to the library's excepthook, as the interpreter does at the process's end, so the second
+  error record is counted, not inferred.
+- 1.19.1's m5 line is noted as 1.19.2 extended it (n3); tests/test_terminals.py's docstring names 1.19.2's tests and
+  1.19.3's change (n4).
+
+Tests: one changed in tests/test_terminals.py; undone (1.19.2's handler removed) it fails on two error records
+(logs/2026-12-07/O17-followups/integrator/).
+
 ## 1.19.2 (2026-12-07)
 
 O17's follow-ups of the T41 verify (Desktop/planning/logs/2026-12-05/t41/verify.md, not blocking 1 to 3).
 
-- **A page that cannot be served is one error record whatever failed** (not-blocking 1): `cli._run` now prints any
-  failure marked `liminal_recorded` (the service's page marks what it recorded with its traceback: a port that is
-  taken, any OSError) and returns 2, as it did for LinkError and Behind only. Until now such a failure went up to the
-  library's excepthook, a second error record with its traceback, though 1.19.1's line said one. A failure no one
-  recorded still goes up.
+- **A page that cannot be served is one error record whatever failed, under the integrator's own command line**
+  (not-blocking 1; scoped in 1.19.3: charts' pass-through calls `cmd_fetcher` and `cmd_service` itself and is still
+  two): `cli._run` now prints any failure marked `liminal_recorded` (the service's page marks what it recorded with its
+  traceback: a port that is taken, any OSError) and returns 2, as it did for LinkError and Behind only. Until now such
+  a failure went up to the library's excepthook, a second error record with its traceback, though 1.19.1's line said
+  one. A failure no one recorded still goes up.
 - **n4's words** (not-blocking 2): 1.19.1's line and cli.py's comment said the threads a command line starts "begin
-  their own" trace. They carry none: a thread begins with an empty context, and nothing starts a trace per page
+  their own" trace. They carry none: a thread begins with an empty context (unless it copies its starter's: Python
+  3.14 and later with `sys.flags.thread_inherit_context` set; qualified in 1.19.3), and nothing starts a trace per page
   request yet. The comment now says so, and that `host`, `serve` and `service run` stay inside the span, so their
   main thread's records carry one trace id for the process's whole life.
 - **m6's bound has a test** (not-blocking 3): with 65 kinds of failure (`FOLD_KINDS` is 64) the oldest is said (its
@@ -35,7 +65,8 @@ nits), its three questions taken as recommended: Q1 (a), Q2 (a), Q3 (a).
   (pythonw; the auditors, started with DEVNULL) keeps one record of each, not two; off a console they are masked.
 - **A record said or kept names its caller's line** in `src` (cli.py's), not one line inside terminal.py (m4).
 - **A page that cannot be served is one error record** (m5), with its traceback, where it failed; the command line
-  prints it and keeps no second one. A settings failure, which no one else recorded, is still kept.
+  prints it and keeps no second one (for LinkError and Behind only until 1.19.2, which extended it to any failure the
+  page recorded). A settings failure, which no one else recorded, is still kept.
 - **A tick that keeps failing writes its traceback once** (m6, Q2 (a)): the first failure of a kind (its type and the
   line that raised it) is `error` with its traceback; its repeats are counted and said as one `error` record with the
   count (`repeats`) every 10 minutes (`FOLD_SECONDS`) and at the loop's end. Every 2 s it had been about 80 MB a day.
@@ -50,7 +81,8 @@ nits), its three questions taken as recommended: Q1 (a), Q2 (a), Q3 (a).
   auditors inherit it), and only a name that can be one (a refused name is named nowhere).
 - **Each command line is a trace** (n4, Q3 (a), D23 §3.7): its records carry one trace id, the next command line's
   another. The threads it starts (serve's page) carry no trace (corrected in 1.19.2: this line said they "begin
-  their own"; a thread begins with an empty context, and nothing starts a trace per page request yet).
+  their own"; a thread begins with an empty context unless it copies its starter's (Python 3.14 and later with
+  `sys.flags.thread_inherit_context` set, qualified in 1.19.3), and nothing starts a trace per page request yet).
 - `docs/CLASSES.md`'s `Command` lists `of`, `at`, `identity`, `legacy` and `log` (n5).
 
 Tests: 14 new in tests/test_terminals.py, three updated there (m9's levels and tracebacks; the "nothing to run"

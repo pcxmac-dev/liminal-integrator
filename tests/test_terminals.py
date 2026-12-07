@@ -4,7 +4,9 @@ Terminal of its own source and kind, started before its settings are read; the F
 FetcherLink inherit the base; their failure lines have their levels; the records reach the process file. No process
 starts and no port opens here: the hosts, the feeds' runs, the children and the page are stand-ins, and each Terminal
 writes the test's own folder. Every test here fails with its change undone (CHANGELOG 1.19.0); 1.19.1 adds the T41
-review's (M1, m1-m9, n1, n2, n4, n7), and the lines it found no test held (m3)."""
+review's (M1, m1-m9, n1, n2, n4, n7), and the lines it found no test held (m3); 1.19.2 the T41 verify's (a page's
+recorded failure of any kind is one record; FOLD_KINDS's bound), and 1.19.3 has the first of those count the
+excepthook's records too."""
 from __future__ import annotations
 
 import io
@@ -663,7 +665,8 @@ def test_a_page_whose_port_is_taken_is_one_error_record(folder, settings, monkey
     """1.19.2 (the T41 verify's not-blocking 1): m5 for any failure of the page, not only LinkError and Behind: a port
     that is taken (an OSError) is recorded where it failed, with its traceback; the command line prints it and returns
     2. Undone (`_run` caught LinkError and Behind only), the OSError went up to the library's excepthook, a second
-    error record. A failure no one recorded still goes up."""
+    error record: 1.19.3 (the O17 review's n2) hands what goes up to that excepthook, as the interpreter does at the
+    process's end, and counts the records it keeps. A failure no one recorded still goes up."""
     monkeypatch.setattr(lib.config, "load_settings", lambda *a, **kw: settings)
     monkeypatch.setenv("LIMINAL_FETCHER_PORT", "8791")  # (the page is a stand-in: nothing is served or bound)
     monkeypatch.setattr(service, "CHECK_SECONDS", 0.01)
@@ -671,11 +674,18 @@ def test_a_page_whose_port_is_taken_is_one_error_record(folder, settings, monkey
     def taken(settings, port, **kw):
         raise OSError(98, "address already in use, the probe's")
     monkeypatch.setattr(lib, "page", lambda: taken)
-    assert cli.main(["serve", "--no-browser"]) == 2
-    assert capsys.readouterr().err.count("OSError: [Errno 98] address already in use, the probe's") == 1
+    code = None
+    try:
+        code = cli.main(["serve", "--no-browser"])
+    except OSError as e:  # (undone: it goes up, and the interpreter would hand it to the library's excepthook)
+        from liminal_libs.logbook import bridges
+        assert sys.excepthook is bridges._main_hook
+        sys.excepthook(type(e), e, e.__traceback__)
     lib.logbook.terminal_end(2.0)
     errors = [r for r in recs(folder) if r["level"] == "error" and "the probe's" in r["msg"]]
     assert len(errors) == 1 and "address already in use" in errors[0]["exc"]
+    assert code == 2
+    assert capsys.readouterr().err.count("OSError: [Errno 98] address already in use, the probe's") == 1
 
     def unrecorded(*a, **kw):
         raise RuntimeError("no one recorded this, the probe's")
